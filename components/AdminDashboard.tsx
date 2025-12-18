@@ -1,12 +1,158 @@
-
-import React, { useEffect, useState } from 'react';
-import { User, ViewState, SystemSettings, Subject, Chapter, MCQItem, RecoveryRequest, ActivityLogEntry, RecycleBinItem, Stream, Board, ClassLevel, GiftCode } from '../types';
-import { Users, Search, Trash2, Save, X, Eye, Shield, Megaphone, CheckCircle, ListChecks, Database, FileText, Monitor, Sparkles, Banknote, BrainCircuit, AlertOctagon, ArrowLeft, Key, Bell, ShieldCheck, Zap, RefreshCw, RotateCcw, Plus, LogOut, Download, Upload, Video, Link, Gift, Book, Mail, Edit3, MessageSquare, ShoppingBag, Cloud, Rocket, Code2, Layers as LayersIcon, Wifi, WifiOff, Copy, ClipboardPaste, Table, Trophy } from 'lucide-react';
+Import React, { useEffect, useState, useRef } from 'react';
+import { User, ViewState, SystemSettings, Subject, Chapter, MCQItem, RecoveryRequest, ActivityLogEntry, LeaderboardEntry, RecycleBinItem, Stream, Board, ClassLevel, GiftCode } from '../types';
+import { Users, Search, Trash2, Save, X, Eye, Shield, Megaphone, CheckCircle, ListChecks, Database, FileText, Monitor, Sparkles, Banknote, BrainCircuit, AlertOctagon, ArrowLeft, Key, Bell, ShieldCheck, Lock, Globe, Layers, Zap, PenTool, RefreshCw, RotateCcw, Plus, LogOut, Download, Upload, CreditCard, Ticket, Video, Image as ImageIcon, Type, Link, FileJson, Activity, AlertTriangle, Gift, Book, Mail, Edit3, MessageSquare, ShoppingBag, Cloud, Rocket, Code2, Layers as LayersIcon, Wifi, WifiOff, Copy } from 'lucide-react';
 import { getSubjectsList, DEFAULT_SUBJECTS } from '../constants';
 import { fetchChapters } from '../services/gemini';
-import { saveChapterData, bulkSaveLinks, checkFirebaseConnection } from '../services/firebase';
+import { saveChapterData, bulkSaveLinks, checkFirebaseConnection } from '../services/firebase'; // IMPORT FIREBASE
 // @ts-ignore
 import JSZip from 'jszip';
+  // --- MCQ & TEST LOGIC ---
+
+  // 1. सवाल में कुछ बदलने के लिए (Question, Answer, Explanation)
+  const updateMcq = (isTest: boolean, idx: number, field: keyof MCQItem, val: any) => {
+      const list = isTest ? editingTestMcqs : editingMcqs;
+      const updated = [...list];
+      updated[idx] = { ...updated[idx], [field]: val };
+      isTest ? setEditingTestMcqs(updated) : setEditingMcqs(updated);
+  };
+
+  // 2. ऑप्शन (A, B, C, D) बदलने के लिए
+  const updateMcqOption = (isTest: boolean, qIdx: number, oIdx: number, val: string) => {
+      const list = isTest ? editingTestMcqs : editingMcqs;
+      const updated = [...list];
+      updated[qIdx].options[oIdx] = val;
+      isTest ? ? setEditingTestMcqs(updated) : setEditingMcqs(updated);
+  };
+
+  // 3. नया खाली सवाल जोड़ने के लिए (+ Add Question)
+  const addMcq = (isTest: boolean) => {
+      const newItem: MCQItem = { 
+          question: 'New Question', 
+          options: ['Option A','Option B','Option C','Option D'], 
+          correctAnswer: 0, 
+          explanation: '' 
+      };
+      isTest ? setEditingTestMcqs([...editingTestMcqs, newItem]) : setEditingMcqs([...editingMcqs, newItem]);
+  };
+
+  // 4. सवाल डिलीट करने के लिए
+  const removeMcq = (isTest: boolean, idx: number) => {
+      const list = isTest ? editingTestMcqs : editingMcqs;
+      const updated = list.filter((_, i) => i !== idx);
+      isTest ? setEditingTestMcqs(updated) : setEditingMcqs(updated);
+  };
+      {/* --- MCQ & WEEKLY TEST SECTION --- */}
+      {['CONTENT_MCQ', 'CONTENT_TEST'].includes(activeTab) && (
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 animate-in slide-in-from-right">
+              
+              {/* Header */}
+              <div className="flex items-center gap-4 mb-6 border-b pb-4">
+                  <button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200"><ArrowLeft size={20} /></button>
+                  <h3 className="text-xl font-black text-slate-800">
+                      {activeTab === 'CONTENT_MCQ' ? 'Chapter Practice MCQs' : 'Weekly Test Manager'}
+                  </h3>
+              </div>
+
+              {/* Subject Selector (Dropdowns) */}
+              <div className="mb-4 bg-slate-50 p-4 rounded-xl border border-slate-100">
+                  <div className="flex gap-2 mb-2">
+                    <select value={selBoard} onChange={e => setSelBoard(e.target.value as any)} className="p-2 border rounded font-bold text-sm"><option value="CBSE">CBSE</option><option value="BSEB">BSEB</option></select>
+                    <select value={selClass} onChange={e => setSelClass(e.target.value as any)} className="p-2 border rounded font-bold text-sm"><option value="10">Class 10</option><option value="12">Class 12</option></select>
+                  </div>
+                  <select value={selSubject?.name || ''} onChange={e => { const s = getSubjectsList(selClass, selStream).find(sub => sub.name === e.target.value); if(s) handleSubjectClick(s); }} className="w-full p-2 border rounded font-bold text-sm"><option value="">Select Subject</option>{getSubjectsList(selClass, selStream).map(s => <option key={s.id} value={s.name}>{s.name}</option>)}</select>
+              </div>
+
+              {/* LIST VIEW: जब कोई चैप्टर सेलेक्ट न हो */}
+              {selSubject && !editingChapterId && (
+                  <div className="space-y-2 max-h-[60vh] overflow-y-auto">
+                      {selChapters.map((ch) => (
+                          <div key={ch.id} className="flex justify-between items-center bg-slate-50 p-3 rounded-lg border border-slate-200 hover:bg-slate-100">
+                              <span className="font-bold text-sm text-slate-700">{ch.title}</span>
+                              <button onClick={() => loadChapterContent(ch.id)} className="px-4 py-2 bg-blue-100 text-blue-700 font-bold rounded-lg text-xs hover:bg-blue-200">
+                                  {activeTab === 'CONTENT_MCQ' ? 'Edit Practice' : 'Edit Test'}
+                              </button>
+                          </div>
+                      ))}
+                  </div>
+              )}
+
+              {/* EDITOR VIEW: जब चैप्टर सेलेक्ट हो जाए */}
+              {editingChapterId && (
+                  <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
+                      <div className="flex justify-between items-center mb-4 border-b pb-2">
+                          <div>
+                              <h4 className="font-black text-slate-800 text-sm">{selChapters.find(c => c.id === editingChapterId)?.title}</h4>
+                              <p className="text-[10px] text-slate-500 uppercase font-bold">Total Qs: {(activeTab === 'CONTENT_TEST' ? editingTestMcqs : editingMcqs).length}</p>
+                          </div>
+                          <div className="flex gap-2">
+                              {/* Import Button */}
+                              <button onClick={() => openImportModal(activeTab === 'CONTENT_MCQ' ? 'CHAPTER_MCQ' : 'CHAPTER_TEST')} className="bg-green-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 hover:bg-green-700 shadow"><ClipboardPaste size={14} /> Import</button>
+                              {/* Add Button */}
+                              <button onClick={() => addMcq(activeTab === 'CONTENT_TEST')} className="bg-white border border-blue-600 text-blue-600 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-blue-50">+ Add New</button>
+                              {/* Save Button */}
+                              <button onClick={saveChapterContent} className="bg-blue-600 text-white px-4 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 shadow hover:bg-blue-700"><Save size={14} /> Save</button>
+                              {/* Close Button */}
+                              <button onClick={() => setEditingChapterId(null)} className="text-slate-400 hover:text-red-500 p-1"><X size={18} /></button>
+                          </div>
+                      </div>
+
+                      {/* QUESTIONS LIST */}
+                      <div className="space-y-4 max-h-[50vh] overflow-y-auto pr-2 pb-10 custom-scrollbar">
+                          {(activeTab === 'CONTENT_TEST' ? editingTestMcqs : editingMcqs).map((q, idx) => (
+                              <div key={idx} className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm relative group">
+                                  {/* Delete Question Button */}
+                                  <button onClick={() => removeMcq(activeTab === 'CONTENT_TEST', idx)} className="absolute top-2 right-2 text-slate-300 hover:text-red-500 p-1"><Trash2 size={16} /></button>
+                                  
+                                  <div className="flex gap-2 mb-3">
+                                      <span className="bg-slate-100 text-slate-500 font-bold w-6 h-6 flex items-center justify-center rounded text-xs mt-1">{idx + 1}</span>
+                                      <textarea 
+                                          value={q.question} 
+                                          onChange={e => updateMcq(activeTab === 'CONTENT_TEST', idx, 'question', e.target.value)} 
+                                          className="flex-1 p-2 border border-slate-200 rounded-lg text-sm font-bold focus:ring-2 focus:ring-blue-500 outline-none resize-none" 
+                                          rows={2} 
+                                          placeholder="Type question here..." 
+                                      />
+                                  </div>
+
+                                  {/* Options Grid */}
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 ml-8">
+                                      {q.options.map((opt, oIdx) => (
+                                          <div key={oIdx} className="flex items-center gap-2">
+                                              <input 
+                                                  type="radio" 
+                                                  name={`q-${activeTab}-${idx}`} 
+                                                  checked={q.correctAnswer === oIdx} 
+                                                  onChange={() => updateMcq(activeTab === 'CONTENT_TEST', idx, 'correctAnswer', oIdx)}
+                                                  className="accent-green-600 w-4 h-4 cursor-pointer"
+                                              />
+                                              <input 
+                                                  type="text" 
+                                                  value={opt} 
+                                                  onChange={e => updateMcqOption(activeTab === 'CONTENT_TEST', idx, oIdx, e.target.value)}
+                                                  className={`w-full p-2 border rounded-lg text-xs font-medium transition-colors ${q.correctAnswer === oIdx ? 'border-green-300 bg-green-50 text-green-800 font-bold' : 'border-slate-200 focus:border-blue-400'}`}
+                                                  placeholder={`Option ${String.fromCharCode(65+oIdx)}`}
+                                              />
+                                          </div>
+                                      ))}
+                                  </div>
+
+                                  {/* Explanation Field */}
+                                  <div className="ml-8 mt-3">
+                                      <input 
+                                          type="text" 
+                                          value={q.explanation} 
+                                          onChange={e => updateMcq(activeTab === 'CONTENT_TEST', idx, 'explanation', e.target.value)}
+                                          className="w-full p-2 border border-dashed border-slate-300 rounded-lg text-xs text-slate-500 bg-slate-50 focus:bg-white focus:border-blue-300 outline-none"
+                                          placeholder="Add Explanation (Optional)"
+                                      />
+                                  </div>
+                              </div>
+                          ))}
+                      </div>
+                  </div>
+              )}
+          </div>
+      )}
 
 interface Props {
   onNavigate: (view: ViewState) => void;
@@ -16,13 +162,31 @@ interface Props {
   logActivity: (action: string, details: string) => void;
 }
 
-// --- MERGED TAB DEFINITIONS ---
+// --- TAB DEFINITIONS ---
 type AdminTab = 
-  | 'DASHBOARD' | 'USERS' | 'CODES' | 'SUBJECTS_MGR' | 'MEGA_TEST' // Added Mega Test
-  | 'LEADERBOARD' | 'NOTICES' | 'DATABASE' | 'DEPLOY' | 'ACCESS' 
-  | 'LOGS' | 'DEMAND' | 'RECYCLE' | 'SYLLABUS_MANAGER' 
-  | 'CONTENT_PDF' | 'CONTENT_MCQ' | 'CONTENT_TEST' | 'BULK_UPLOAD'    
-  | 'CONFIG_GENERAL' | 'CONFIG_SECURITY' | 'CONFIG_VISIBILITY' | 'CONFIG_AI' | 'CONFIG_ADS' | 'CONFIG_PAYMENT';
+  | 'DASHBOARD' 
+  | 'USERS' 
+  | 'CODES'
+  | 'SUBJECTS_MGR'
+  | 'LEADERBOARD' 
+  | 'NOTICES' 
+  | 'DATABASE'
+  | 'DEPLOY'         
+  | 'ACCESS' 
+  | 'LOGS' 
+  | 'DEMAND' 
+  | 'RECYCLE' 
+  | 'SYLLABUS_MANAGER' 
+  | 'CONTENT_PDF' 
+  | 'CONTENT_MCQ' 
+  | 'CONTENT_TEST' 
+  | 'BULK_UPLOAD'    
+  | 'CONFIG_GENERAL' 
+  | 'CONFIG_SECURITY' 
+  | 'CONFIG_VISIBILITY' 
+  | 'CONFIG_AI' 
+  | 'CONFIG_ADS' 
+  | 'CONFIG_PAYMENT';
 
 interface ContentConfig {
     freeLink?: string;
@@ -40,49 +204,45 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate, settings, onUpdate
   const [isFirebaseConnected, setIsFirebaseConnected] = useState(false);
   
   // --- DATA LISTS ---
+  const [logs, setLogs] = useState<ActivityLogEntry[]>([]);
   const [recycleBin, setRecycleBin] = useState<RecycleBinItem[]>([]);
   const [recoveryRequests, setRecoveryRequests] = useState<RecoveryRequest[]>([]);
   const [demands, setDemands] = useState<{id:string, details:string, timestamp:string}[]>([]);
   const [giftCodes, setGiftCodes] = useState<GiftCode[]>([]);
 
-  // --- MEGA TEST STATE (Added) ---
-  const [megaQuestions, setMegaQuestions] = useState<MCQItem[]>([]);
-  
-  // --- IMPORT MODAL STATE ---
-  const [showImportModal, setShowImportModal] = useState(false);
-  const [pasteData, setPasteData] = useState('');
-  const [importTarget, setImportTarget] = useState<'MEGA' | 'CHAPTER_MCQ' | 'CHAPTER_TEST'>('MEGA');
-
   // --- DATABASE EDITOR ---
   const [dbKey, setDbKey] = useState('nst_users');
   const [dbContent, setDbContent] = useState('');
 
-  // --- SETTINGS STATE (Merged with Mega Test Config) ---
+  // --- SETTINGS STATE ---
   const [localSettings, setLocalSettings] = useState<SystemSettings>(settings || {
-      appName: 'NST', themeColor: '#3b82f6', maintenanceMode: false,
-      maintenanceMessage: 'Upgrading servers...', customCSS: '', apiKeys: [],
-      adminCode: '', adminEmail: '', adminPhone: '', footerText: 'Nadim Anwar',
-      welcomeTitle: 'AI Study', welcomeMessage: 'Welcome',
-      aiModel: 'gemini-2.5-flash', aiInstruction: '',
-      marqueeLines: ["Welcome to NST"],
-      wheelRewards: [0,1,2,5], chatCost: 1, dailyReward: 3, signupBonus: 2,
+      appName: 'NST',
+      themeColor: '#3b82f6',
+      maintenanceMode: false,
+      maintenanceMessage: 'We are upgrading our servers.',
+      customCSS: '',
+      apiKeys: [],
+      adminCode: '', adminEmail: '', adminPhone: '', footerText: 'Developed by Nadim Anwar',
+      welcomeTitle: 'AI Smart Study', welcomeMessage: 'Welcome to NST',
+      termsText: 'Terms...', supportEmail: 'support@nst.com', aiModel: 'gemini-2.5-flash',
+      aiInstruction: '',
+      marqueeLines: ["Welcome to NST App"],
+      liveMessage1: '', liveMessage2: '',
+      wheelRewards: [0,1,2,5],
+      chatCost: 1, dailyReward: 3, signupBonus: 2,
       isChatEnabled: true, isGameEnabled: true, allowSignup: true, loginMessage: '',
-      allowedClasses: ['9', '10', '11', '12'], allowedBoards: ['CBSE', 'BSEB'], allowedStreams: ['Science', 'Arts'],
-      isPaymentEnabled: true, upiId: '', packages: [],
-      startupAd: { enabled: true, title: "Premium App", bgColor: "#1e293b", textColor: "#ffffff" },
-      // Mega Test Defaults
-      isMegaTestLive: false, megaTestQuestionLimit: 50,
-      megaTestPrizes: { rank1: 100, rank2: 50, rank3: 25, above60: 10, above45: 5, above30: 2 }
-  } as any);
+      allowedClasses: ['6', '7', '8', '9', '10', '11', '12'],
+      allowedBoards: ['CBSE', 'BSEB'], allowedStreams: ['Science', 'Commerce', 'Arts'],
+      hiddenSubjects: [], storageCapacity: '100 GB',
+      isPaymentEnabled: true, upiId: '', upiName: '', qrCodeUrl: '', paymentInstructions: '',
+      packages: [],
+      startupAd: { enabled: true, duration: 3, title: "Premium App", features: ["Notes", "MCQ"], bgColor: "#1e293b", textColor: "#ffffff" }
+  });
 
-  // --- PACKAGE & SUBJECT STATE ---
+  // --- PACKAGE MANAGER STATE ---
   const [newPkgName, setNewPkgName] = useState('');
   const [newPkgPrice, setNewPkgPrice] = useState('');
   const [newPkgCredits, setNewPkgCredits] = useState('');
-  const [customSubjects, setCustomSubjects] = useState<any>({});
-  const [newSubName, setNewSubName] = useState('');
-  const [newSubIcon, setNewSubIcon] = useState('book');
-  const [newSubColor, setNewSubColor] = useState('bg-slate-50 text-slate-600');
 
   // --- CONTENT SELECTION STATE ---
   const [selBoard, setSelBoard] = useState<Board>('CBSE');
@@ -91,6 +251,8 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate, settings, onUpdate
   const [selSubject, setSelSubject] = useState<Subject | null>(null);
   const [selChapters, setSelChapters] = useState<Chapter[]>([]);
   const [isLoadingChapters, setIsLoadingChapters] = useState(false);
+  
+  // --- BULK UPLOAD STATE ---
   const [bulkData, setBulkData] = useState<Record<string, {free: string, premium: string, price: number}>>({});
 
   // --- EDITING STATE ---
@@ -110,7 +272,13 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate, settings, onUpdate
   const [newCodeAmount, setNewCodeAmount] = useState(10);
   const [newCodeCount, setNewCodeCount] = useState(1);
 
-  // --- INITIAL LOAD ---
+  // --- SUBJECT MANAGER STATE ---
+  const [customSubjects, setCustomSubjects] = useState<any>({});
+  const [newSubName, setNewSubName] = useState('');
+  const [newSubIcon, setNewSubIcon] = useState('book');
+  const [newSubColor, setNewSubColor] = useState('bg-slate-50 text-slate-600');
+
+  // --- INITIAL LOAD & AUTO REFRESH ---
   useEffect(() => {
       loadData();
       setIsFirebaseConnected(checkFirebaseConnection());
@@ -119,48 +287,57 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate, settings, onUpdate
   }, []);
 
   useEffect(() => {
-      if (activeTab === 'DATABASE') setDbContent(localStorage.getItem(dbKey) || '');
+      if (activeTab === 'DATABASE') {
+          setDbContent(localStorage.getItem(dbKey) || '');
+      }
   }, [activeTab, dbKey]);
 
   // Clear selections when switching main tabs
   useEffect(() => {
       if (!['SYLLABUS_MANAGER', 'CONTENT_PDF', 'CONTENT_MCQ', 'CONTENT_TEST', 'BULK_UPLOAD'].includes(activeTab)) {
-          setSelSubject(null); setEditingChapterId(null);
+          setSelSubject(null);
+          setEditingChapterId(null);
       }
   }, [activeTab]);
 
   const loadData = () => {
       const storedUsersStr = localStorage.getItem('nst_users');
       if (storedUsersStr) setUsers(JSON.parse(storedUsersStr));
+      
       const demandStr = localStorage.getItem('nst_demand_requests');
       if (demandStr) setDemands(JSON.parse(demandStr));
+
       const reqStr = localStorage.getItem('nst_recovery_requests');
       if (reqStr) setRecoveryRequests(JSON.parse(reqStr));
+
+      const logsStr = localStorage.getItem('nst_activity_log');
+      if (logsStr) setLogs(JSON.parse(logsStr));
+
       const codesStr = localStorage.getItem('nst_admin_codes');
       if (codesStr) setGiftCodes(JSON.parse(codesStr));
+
       const subStr = localStorage.getItem('nst_custom_subjects_pool');
       if (subStr) setCustomSubjects(JSON.parse(subStr));
-      
-      // Load Mega Test
-      const megaStr = localStorage.getItem('nst_mega_test_questions');
-      if (megaStr) setMegaQuestions(JSON.parse(megaStr));
 
       const binStr = localStorage.getItem('nst_recycle_bin');
       if (binStr) {
           const binItems: RecycleBinItem[] = JSON.parse(binStr);
-          const validItems = binItems.filter(item => new Date(item.expiresAt) > new Date());
-          if (validItems.length !== binItems.length) localStorage.setItem('nst_recycle_bin', JSON.stringify(validItems));
+          const now = new Date();
+          const validItems = binItems.filter(item => new Date(item.expiresAt) > now);
+          if (validItems.length !== binItems.length) {
+              localStorage.setItem('nst_recycle_bin', JSON.stringify(validItems));
+          }
           setRecycleBin(validItems);
       }
   };
 
-  // --- HANDLERS ---
+  // --- SETTINGS HANDLERS ---
   const handleSaveSettings = () => {
       if (onUpdateSettings) {
           onUpdateSettings(localSettings);
           localStorage.setItem('nst_system_settings', JSON.stringify(localSettings));
           logActivity("SETTINGS_UPDATE", "Updated system settings");
-          alert("✅ Settings Saved!");
+          alert("Settings Saved!");
       }
   };
 
@@ -171,80 +348,213 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate, settings, onUpdate
       if(onUpdateSettings) onUpdateSettings(updated);
   };
 
-  // --- IMPORT LOGIC (Merged) ---
-  const openImportModal = (target: 'MEGA' | 'CHAPTER_MCQ' | 'CHAPTER_TEST') => {
-      setImportTarget(target);
-      setShowImportModal(true);
+  const toggleItemInList = <T extends string>(list: T[] | undefined, item: T): T[] => {
+      const current = list || [];
+      return current.includes(item) ? current.filter(i => i !== item) : [...current, item];
   };
 
-  const handleBulkImport = () => {
-    if (!pasteData.trim()) return;
-    const rows = pasteData.trim().split('\n');
-    const newMcqs: MCQItem[] = [];
-
-    rows.forEach(row => {
-        const columns = row.includes('\t') ? row.split('\t') : row.split(',');
-        if (columns.length >= 6) {
-            const question = columns[0].trim();
-            const options = [columns[1].trim(), columns[2].trim(), columns[3].trim(), columns[4].trim()];
-            let correctChar = columns[5].trim().toUpperCase();
-            let correctIdx = 0;
-            if (['A', '1'].includes(correctChar)) correctIdx = 0;
-            else if (['B', '2'].includes(correctChar)) correctIdx = 1;
-            else if (['C', '3'].includes(correctChar)) correctIdx = 2;
-            else if (['D', '4'].includes(correctChar)) correctIdx = 3;
-
-            newMcqs.push({ question, options, correctAnswer: correctIdx, explanation: columns[6] ? columns[6].trim() : "Verified" });
-        }
-    });
-
-    if (importTarget === 'MEGA') {
-        const final = [...megaQuestions, ...newMcqs];
-        setMegaQuestions(final);
-        localStorage.setItem('nst_mega_test_questions', JSON.stringify(final));
-    } else if (importTarget === 'CHAPTER_MCQ') {
-        setEditingMcqs([...editingMcqs, ...newMcqs]);
-    } else {
-        setEditingTestMcqs([...editingTestMcqs, ...newMcqs]);
-    }
-
-    setPasteData(''); setShowImportModal(false);
-    alert(`✅ Successfully imported ${newMcqs.length} questions!`);
-  };
-
-  // --- DEPLOYMENT (Zip) ---
+  // --- DEPLOYMENT HANDLER (ZIP GENERATOR - VERSIONED) ---
   const handleDownloadSource = async () => {
       const zip = new JSZip();
+      
+      // 1. Gather Data & Add Version
       const currentData: any = {};
-      const dataVersion = Date.now().toString();
+      const dataVersion = Date.now().toString(); // New Version ID
       currentData['nst_data_version'] = dataVersion;
+
       for (let i = 0; i < localStorage.length; i++) {
           const key = localStorage.key(i);
           if (key && key.startsWith('nst_')) {
               const rawValue = localStorage.getItem(key);
-              try { currentData[key] = JSON.parse(rawValue || 'null'); } catch (e) { currentData[key] = rawValue; }
+              try {
+                  currentData[key] = JSON.parse(rawValue || 'null');
+              } catch (e) {
+                  currentData[key] = rawValue;
+              }
           }
       }
-      // Add necessary files (Simplified for brevity, same as previous)
-      zip.file("README.md", `# NST AI App v${dataVersion}`);
+
+      // 2. Project Config
+      const packageJson = {
+        "name": "nst-ai-app",
+        "private": true,
+        "version": "3.1.0",
+        "type": "module",
+        "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview" },
+        "dependencies": {
+          "@google/genai": "^1.33.0",
+          "lucide-react": "^0.344.0",
+          "react": "^18.2.0",
+          "react-dom": "^18.2.0",
+          "react-markdown": "^9.0.1",
+          "remark-math": "^6.0.0",
+          "rehype-katex": "^7.0.0",
+          "katex": "^0.16.9",
+          "jszip": "^3.10.1",
+          "firebase": "^10.8.0"
+        },
+        "devDependencies": {
+          "@types/react": "^18.2.66",
+          "@types/react-dom": "^18.2.22",
+          "@vitejs/plugin-react": "^4.2.1",
+          "autoprefixer": "^10.4.18",
+          "postcss": "^8.4.35",
+          "tailwindcss": "^3.4.1",
+          "typescript": "^5.2.2",
+          "vite": "^5.2.0"
+        }
+      };
+
+      const tsConfig = {
+        "compilerOptions": {
+          "target": "ES2020",
+          "useDefineForClassFields": true,
+          "lib": ["ES2020", "DOM", "DOM.Iterable"],
+          "module": "ESNext",
+          "skipLibCheck": true,
+          "moduleResolution": "bundler",
+          "allowImportingTsExtensions": true,
+          "resolveJsonModule": true,
+          "isolatedModules": true,
+          "noEmit": true,
+          "jsx": "react-jsx",
+          "strict": true,
+          "noUnusedLocals": true,
+          "noUnusedParameters": true,
+          "noFallthroughCasesInSwitch": true
+        },
+        "include": ["src"],
+        "references": [{ "path": "./tsconfig.node.json" }]
+      };
+
+      const viteConfig = `
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+
+// https://vitejs.dev/config/
+export default defineConfig({
+  plugins: [react()],
+})
+      `;
+
+      const tailwindConfig = `
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: [
+    "./index.html",
+    "./src/**/*.{js,ts,jsx,tsx}",
+  ],
+  theme: {
+    extend: {},
+  },
+  plugins: [],
+}
+      `;
+
+      const postcssConfig = `export default { plugins: { tailwindcss: {}, autoprefixer: {}, }, }`;
+
+      const indexHtml = `
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NST AI App</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+      `;
+
+      // 3. Add Config Files
+      zip.file("package.json", JSON.stringify(packageJson, null, 2));
+      zip.file("tsconfig.json", JSON.stringify(tsConfig, null, 2));
+      zip.file("vite.config.ts", viteConfig);
+      zip.file("tailwind.config.js", tailwindConfig);
+      zip.file("postcss.config.js", postcssConfig);
+      zip.file("index.html", indexHtml);
+      zip.file("README.md", `# NST AI Assistant\nDeployed Version: ${dataVersion}`);
+      
+      // 4. Source Files with AUTO UPDATE LOGIC
       const src = zip.folder("src");
       src?.file("initialData.json", JSON.stringify(currentData, null, 2));
       
+      const restoreScript = `
+        export const loadInitialData = () => {
+            try {
+                // @ts-ignore
+                import data from './initialData.json';
+                
+                const currentVersion = localStorage.getItem('nst_data_version');
+                const newVersion = data['nst_data_version'];
+                
+                // If this is a new deployment (new version found in code) OR no data exists
+                // We overwrite LocalStorage with the Admin's deployed data
+                if (!currentVersion || (newVersion && Number(newVersion) > Number(currentVersion))) {
+                    console.log("New Admin Data Detected! Updating App...");
+                    
+                    // Preserve Student's User ID/Progress if possible (Merge Strategy)
+                    const currentUser = localStorage.getItem('nst_current_user');
+                    const userHistory = localStorage.getItem('nst_user_history');
+                    
+                    // Clear old data to prevent conflicts
+                    localStorage.clear();
+
+                    // Load new Admin Data
+                    Object.keys(data).forEach(key => {
+                        const val = data[key];
+                        const storedValue = (typeof val === 'object' && val !== null) ? JSON.stringify(val) : val;
+                        localStorage.setItem(key, storedValue);
+                    });
+                    
+                    // Restore Student Login if it exists
+                    if (currentUser) localStorage.setItem('nst_current_user', currentUser);
+                    if (userHistory) localStorage.setItem('nst_user_history', userHistory);
+
+                    console.log("App Updated Successfully to version " + newVersion);
+                    
+                    // Reload page to apply changes cleanly
+                    window.location.reload();
+                }
+            } catch (e) { console.log("No initial data found"); }
+        };
+      `;
+      src?.file("restoreData.ts", restoreScript);
+      
+      src?.file("main.tsx", `import React from 'react';\nimport ReactDOM from 'react-dom/client';\nimport App from './App';\nimport './index.css';\nimport { loadInitialData } from './restoreData';\n\n// Run Data Sync before App Mounts\nloadInitialData();\n\nReactDOM.createRoot(document.getElementById('root')!).render(\n  <React.StrictMode>\n    <App />\n  </React.StrictMode>\n);`);
+      
+      src?.file("index.css", `@tailwind base;\n@tailwind components;\n@tailwind utilities;\n\n/* Paste your custom CSS here */`);
+
+      // Generate Zip
       const content = await zip.generateAsync({ type: "blob" });
       const url = window.URL.createObjectURL(content);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `NST_App_v${dataVersion}.zip`;
+      link.download = `NST_App_Live_Update_${new Date().toISOString().slice(0,10)}.zip`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      alert("✅ Update Package Downloaded! Upload to Vercel.");
+      alert("✅ UPDATE PACKAGE READY!\n\n1. Upload this ZIP to Vercel.\n2. ALL Students will get the new PDF links automatically.");
   };
 
-  // --- RECYCLE BIN & DELETE ---
+  // --- RECYCLE BIN HANDLERS ---
   const softDelete = (type: RecycleBinItem['type'], name: string, data: any, originalKey?: string, originalId?: string) => {
-      if (!window.confirm(`Delete "${name}"?`)) return false;
-      const newItem: RecycleBinItem = { id: Date.now().toString(), originalId: originalId || Date.now().toString(), type, name, data, deletedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(), restoreKey: originalKey };
+      if (!window.confirm(`DELETE "${name}"?\n(Moved to Recycle Bin for 90 days)`)) return false;
+
+      const newItem: RecycleBinItem = {
+          id: Date.now().toString(),
+          originalId: originalId || Date.now().toString(),
+          type,
+          name,
+          data,
+          deletedAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(),
+          restoreKey: originalKey
+      };
+
       const newBin = [...recycleBin, newItem];
       setRecycleBin(newBin);
       localStorage.setItem('nst_recycle_bin', JSON.stringify(newBin));
@@ -253,260 +563,1018 @@ export const AdminDashboard: React.FC<Props> = ({ onNavigate, settings, onUpdate
 
   const handleRestoreItem = (item: RecycleBinItem) => {
       if (!window.confirm(`Restore "${item.name}"?`)) return;
+
       if (item.type === 'USER') {
           const stored = localStorage.getItem('nst_users');
           const users: User[] = stored ? JSON.parse(stored) : [];
-          if (!users.some(u => u.id === item.data.id)) { users.push(item.data); localStorage.setItem('nst_users', JSON.stringify(users)); } 
-          else { alert("User ID already exists."); return; }
+          if (!users.some(u => u.id === item.data.id)) {
+              users.push(item.data);
+              localStorage.setItem('nst_users', JSON.stringify(users));
+          } else {
+              alert("User ID already exists. Cannot restore.");
+              return;
+          }
       } else if (item.restoreKey) {
-          if (item.type === 'CHAPTER') { const list = JSON.parse(localStorage.getItem(item.restoreKey) || '[]'); list.push(item.data); localStorage.setItem(item.restoreKey, JSON.stringify(list)); }
-          else { localStorage.setItem(item.restoreKey, JSON.stringify(item.data)); }
+          if (item.type === 'CHAPTER') {
+              const listStr = localStorage.getItem(item.restoreKey);
+              const list = listStr ? JSON.parse(listStr) : [];
+              list.push(item.data);
+              localStorage.setItem(item.restoreKey, JSON.stringify(list));
+          } else {
+              localStorage.setItem(item.restoreKey, JSON.stringify(item.data));
+          }
       }
+
       const newBin = recycleBin.filter(i => i.id !== item.id);
       setRecycleBin(newBin);
       localStorage.setItem('nst_recycle_bin', JSON.stringify(newBin));
+      alert("Item Restored!");
       loadData(); 
   };
 
-  // --- USER MANAGEMENT ---
-  const deleteUser = (userId: string) => {
-      const u = users.find(user => user.id === userId);
-      if (u && softDelete('USER', u.name, u, undefined, u.id)) {
-          const updated = users.filter(user => user.id !== userId);
-          setUsers(updated); localStorage.setItem('nst_users', JSON.stringify(updated));
+  const handlePermanentDelete = (id: string) => {
+      if (window.confirm("PERMANENTLY DELETE? This cannot be undone.")) {
+          const newBin = recycleBin.filter(i => i.id !== id);
+          setRecycleBin(newBin);
+          localStorage.setItem('nst_recycle_bin', JSON.stringify(newBin));
       }
   };
-  const saveEditedUser = () => { 
-      if (!editingUser) return; 
-      const updatedList = users.map(u => u.id === editingUser.id ? { ...editingUser, credits: editUserCredits, password: editUserPass } : u); 
-      setUsers(updatedList); localStorage.setItem('nst_users', JSON.stringify(updatedList)); setEditingUser(null); 
+
+  // --- USER MANAGEMENT (Enhanced) ---
+  const deleteUser = (userId: string) => {
+      const userToDelete = users.find(u => u.id === userId);
+      if (!userToDelete) return;
+      if (softDelete('USER', userToDelete.name, userToDelete, undefined, userToDelete.id)) {
+          const updated = users.filter(u => u.id !== userId);
+          setUsers(updated);
+          localStorage.setItem('nst_users', JSON.stringify(updated));
+          logActivity("USER_DELETE", `Moved user ${userId} to Recycle Bin`);
+      }
   };
 
-  // --- GIFT CODES ---
+  const openEditUser = (user: User) => {
+      setEditingUser(user);
+      setEditUserCredits(user.credits);
+      setEditUserPass(user.password);
+  };
+
+  const saveEditedUser = () => {
+      if (!editingUser) return;
+      const updatedUser = { ...editingUser, credits: editUserCredits, password: editUserPass };
+      const updatedList = users.map(u => u.id === editingUser.id ? updatedUser : u);
+      setUsers(updatedList);
+      localStorage.setItem('nst_users', JSON.stringify(updatedList));
+      setEditingUser(null);
+      alert("User Updated Successfully");
+  };
+
+  const sendDirectMessage = () => {
+      if (!dmUser || !dmText) return;
+      const newMsg = { id: Date.now().toString(), text: dmText, date: new Date().toISOString(), read: false };
+      const updatedUser = { ...dmUser, inbox: [newMsg, ...(dmUser.inbox || [])] };
+      const updatedList = users.map(u => u.id === dmUser.id ? updatedUser : u);
+      setUsers(updatedList);
+      localStorage.setItem('nst_users', JSON.stringify(updatedList));
+      setDmUser(null);
+      setDmText('');
+      alert("Message Sent!");
+  };
+
+  // --- GIFT CODE MANAGER (New) ---
   const generateCodes = () => {
       const newCodes: GiftCode[] = [];
       for (let i = 0; i < newCodeCount; i++) {
-          newCodes.push({ id: Date.now().toString() + i, code: `NST-${Math.random().toString(36).substring(2,7).toUpperCase()}-${newCodeAmount}`, amount: newCodeAmount, createdAt: new Date().toISOString(), isRedeemed: false, generatedBy: 'ADMIN' });
+          const code = `NST-${Math.random().toString(36).substring(2, 7).toUpperCase()}-${newCodeAmount}`;
+          newCodes.push({
+              id: Date.now().toString() + i,
+              code,
+              amount: newCodeAmount,
+              createdAt: new Date().toISOString(),
+              isRedeemed: false,
+              generatedBy: 'ADMIN'
+          });
       }
       const updated = [...newCodes, ...giftCodes];
-      setGiftCodes(updated); localStorage.setItem('nst_admin_codes', JSON.stringify(updated));
+      setGiftCodes(updated);
+      localStorage.setItem('nst_admin_codes', JSON.stringify(updated));
       alert(`${newCodeCount} Codes Generated!`);
   };
+
   const deleteCode = (id: string) => {
-      const c = giftCodes.find(x => x.id === id);
-      if(c && softDelete('POST', `Code: ${c.code}`, c, 'nst_admin_codes', c.id)) {
-           const updated = giftCodes.filter(x => x.id !== id);
-           setGiftCodes(updated); localStorage.setItem('nst_admin_codes', JSON.stringify(updated));
-      }
+      const updated = giftCodes.filter(c => c.id !== id);
+      setGiftCodes(updated);
+      localStorage.setItem('nst_admin_codes', JSON.stringify(updated));
   };
 
-  // --- CONTENT LOGIC ---
+  // --- SUBJECT MANAGER (New) ---
+  const addSubject = () => {
+      if (!newSubName) return;
+      const id = newSubName.toLowerCase().replace(/\s+/g, '');
+      const newSubject = { id, name: newSubName, icon: newSubIcon, color: newSubColor };
+      const updatedPool = { ...DEFAULT_SUBJECTS, ...customSubjects, [id]: newSubject };
+      setCustomSubjects(updatedPool); // This only stores custom ones technically in state, but logic handles merge
+      localStorage.setItem('nst_custom_subjects_pool', JSON.stringify(updatedPool));
+      setNewSubName('');
+      alert("Subject Added!");
+  };
+
+  // --- PACKAGE MANAGER (New) ---
+  const addPackage = () => {
+      if (!newPkgName || !newPkgPrice || !newPkgCredits) return;
+      const newPkg = {
+          id: `pkg-${Date.now()}`,
+          name: newPkgName,
+          price: Number(newPkgPrice),
+          credits: Number(newPkgCredits)
+      };
+      const currentPkgs = localSettings.packages || [];
+      const updatedPkgs = [...currentPkgs, newPkg];
+      setLocalSettings({ ...localSettings, packages: updatedPkgs });
+      setNewPkgName(''); setNewPkgPrice(''); setNewPkgCredits('');
+  };
+
+  const removePackage = (id: string) => {
+      const currentPkgs = localSettings.packages || [];
+      setLocalSettings({ ...localSettings, packages: currentPkgs.filter(p => p.id !== id) });
+  };
+
+  // --- CONTENT & SYLLABUS LOGIC ---
   const handleSubjectClick = async (s: Subject) => {
-      setSelSubject(s); setIsLoadingChapters(true);
+      setSelSubject(s);
+      setIsLoadingChapters(true);
       try {
           const ch = await fetchChapters(selBoard, selClass, selStream, s, 'English');
           setSelChapters(ch);
+          
           if (activeTab === 'BULK_UPLOAD') {
-             // ... Bulk logic (omitted for brevity, same as original)
+              const streamKey = (selClass === '11' || selClass === '12') ? `-${selStream}` : '';
+              const tempBulk: any = {};
+              ch.forEach(c => {
+                  const key = `nst_content_${selBoard}_${selClass}${streamKey}_${s.name}_${c.id}`;
+                  const stored = localStorage.getItem(key);
+                  if (stored) {
+                      const d = JSON.parse(stored);
+                      tempBulk[c.id] = { free: d.freeLink || '', premium: d.premiumLink || '', price: d.price || 5 };
+                  } else {
+                      tempBulk[c.id] = { free: '', premium: '', price: 5 };
+                  }
+              });
+              setBulkData(tempBulk);
           }
-      } catch (e) { setSelChapters([]); }
+
+      } catch (e) { console.error(e); setSelChapters([]); }
       setIsLoadingChapters(false);
   };
 
   const loadChapterContent = (chId: string) => {
-      const key = `nst_content_${selBoard}_${selClass}-${selStream}_${selSubject?.name}_${chId}`; // Simplified key logic
+      const streamKey = (selClass === '11' || selClass === '12') ? `-${selStream}` : '';
+      const key = `nst_content_${selBoard}_${selClass}${streamKey}_${selSubject?.name}_${chId}`;
       const stored = localStorage.getItem(key);
-      if (stored) { const data = JSON.parse(stored); setEditConfig(data); setEditingMcqs(data.manualMcqData || []); setEditingTestMcqs(data.weeklyTestMcqData || []); }
-      else { setEditConfig({ freeLink: '', premiumLink: '', price: 5 }); setEditingMcqs([]); setEditingTestMcqs([]); }
+      if (stored) {
+          const data = JSON.parse(stored);
+          setEditConfig(data);
+          setEditingMcqs(data.manualMcqData || []);
+          setEditingTestMcqs(data.weeklyTestMcqData || []);
+      } else {
+          setEditConfig({ freeLink: '', premiumLink: '', price: 5 });
+          setEditingMcqs([]);
+          setEditingTestMcqs([]);
+      }
       setEditingChapterId(chId);
   };
 
+  // --- UPDATED SAVE FUNCTION (WRITES TO FIREBASE) ---
   const saveChapterContent = () => {
       if (!editingChapterId || !selSubject) return;
-      const key = `nst_content_${selBoard}_${selClass}-${selStream}_${selSubject.name}_${editingChapterId}`;
-      const newData = { ...editConfig, manualMcqData: editingMcqs, weeklyTestMcqData: editingTestMcqs };
+      const streamKey = (selClass === '11' || selClass === '12') ? `-${selStream}` : '';
+      const key = `nst_content_${selBoard}_${selClass}${streamKey}_${selSubject.name}_${editingChapterId}`;
+      const existing = localStorage.getItem(key);
+      const existingData = existing ? JSON.parse(existing) : {};
+      
+      const newData = {
+          ...existingData,
+          freeLink: editConfig.freeLink,
+          premiumLink: editConfig.premiumLink,
+          price: editConfig.price,
+          manualMcqData: editingMcqs,
+          weeklyTestMcqData: editingTestMcqs
+      };
+      
+      // Save locally AND to Firebase
       localStorage.setItem(key, JSON.stringify(newData));
-      if (isFirebaseConnected) { saveChapterData(key, newData); alert("✅ Saved to Firebase!"); } else alert("⚠️ Saved Locally.");
+      if (isFirebaseConnected) {
+          saveChapterData(key, newData); // <--- FIREBASE SAVE
+          alert("✅ Content Saved to Firebase Database!");
+      } else {
+          alert("⚠️ Saved Locally ONLY. Firebase is NOT Connected. Check services/firebase.ts");
+      }
   };
 
-  // --- RENDER HELPERS ---
+  // --- UPDATED BULK SAVE FUNCTION (WRITES TO FIREBASE) ---
+  const saveBulkData = async () => {
+      if (!selSubject) return;
+      const streamKey = (selClass === '11' || selClass === '12') ? `-${selStream}` : '';
+      
+      const updates: Record<string, any> = {};
+
+      Object.keys(bulkData).forEach(chId => {
+          const d = bulkData[chId];
+          const key = `nst_content_${selBoard}_${selClass}${streamKey}_${selSubject.name}_${chId}`;
+          const existing = localStorage.getItem(key);
+          const existingData = existing ? JSON.parse(existing) : {};
+          
+          const newData = {
+              ...existingData,
+              freeLink: d.free,
+              premiumLink: d.premium,
+              price: d.price
+          };
+          localStorage.setItem(key, JSON.stringify(newData));
+          updates[key] = newData;
+      });
+
+      if (isFirebaseConnected) {
+          await bulkSaveLinks(updates); 
+          alert(`✅ Saved links for ${Object.keys(bulkData).length} chapters to CLOUD!\n\nStudents will see these updates instantly without redownloading the app.`);
+      } else {
+          alert("⚠️ Saved Locally ONLY. Please Configure Firebase in services/firebase.ts to enable Cloud Sync.");
+      }
+  };
+
+  const saveSyllabusList = () => {
+      if (!selSubject) return;
+      const streamKey = (selClass === '11' || selClass === '12') ? `-${selStream}` : '';
+      const cacheKey = `nst_custom_chapters_${selBoard}-${selClass}${streamKey}-${selSubject.name}-English`;
+      localStorage.setItem(cacheKey, JSON.stringify(selChapters));
+      // Save Hindi fallback
+      const cacheKeyHindi = `nst_custom_chapters_${selBoard}-${selClass}${streamKey}-${selSubject.name}-Hindi`;
+      localStorage.setItem(cacheKeyHindi, JSON.stringify(selChapters));
+      alert("Syllabus Structure Saved!");
+  };
+
+  const deleteChapter = (idx: number) => {
+      const ch = selChapters[idx];
+      const streamKey = (selClass === '11' || selClass === '12') ? `-${selStream}` : '';
+      const cacheKey = `nst_custom_chapters_${selBoard}-${selClass}${streamKey}-${selSubject?.name}-English`;
+      
+      if (softDelete('CHAPTER', ch.title, ch, cacheKey)) {
+          const updated = selChapters.filter((_, i) => i !== idx);
+          setSelChapters(updated);
+      }
+  };
+
+  // --- MCQ EDITING HELPERS ---
+  const updateMcq = (isTest: boolean, idx: number, field: keyof MCQItem, val: any) => {
+      const list = isTest ? editingTestMcqs : editingMcqs;
+      const updated = [...list];
+      updated[idx] = { ...updated[idx], [field]: val };
+      isTest ? setEditingTestMcqs(updated) : setEditingMcqs(updated);
+  };
+  const updateMcqOption = (isTest: boolean, qIdx: number, oIdx: number, val: string) => {
+      const list = isTest ? editingTestMcqs : editingMcqs;
+      const updated = [...list];
+      updated[qIdx].options[oIdx] = val;
+      isTest ? setEditingTestMcqs(updated) : setEditingMcqs(updated);
+  };
+  const addMcq = (isTest: boolean) => {
+      const newItem: MCQItem = { question: 'New Question', options: ['A','B','C','D'], correctAnswer: 0, explanation: '' };
+      isTest ? setEditingTestMcqs([...editingTestMcqs, newItem]) : setEditingMcqs([...editingMcqs, newItem]);
+  };
+  const removeMcq = (isTest: boolean, idx: number) => {
+      const list = isTest ? editingTestMcqs : editingMcqs;
+      const updated = list.filter((_, i) => i !== idx);
+      isTest ? setEditingTestMcqs(updated) : setEditingMcqs(updated);
+  };
+
+  // --- ACCESS REQUEST HANDLERS ---
+  const handleApproveRequest = (req: RecoveryRequest) => {
+      const updatedReqs = recoveryRequests.map(r => r.id === req.id ? { ...r, status: 'RESOLVED' } : r);
+      setRecoveryRequests(updatedReqs as RecoveryRequest[]);
+      localStorage.setItem('nst_recovery_requests', JSON.stringify(updatedReqs));
+  };
+
+  // --- SUB-COMPONENTS (RENDER HELPERS) ---
   const DashboardCard = ({ icon: Icon, label, onClick, color, count }: any) => (
       <button onClick={onClick} className={`p-4 rounded-2xl border-2 flex flex-col items-center justify-center gap-2 transition-all hover:scale-105 active:scale-95 bg-white border-slate-200 hover:border-${color}-400 hover:bg-${color}-50`}>
-          <div className={`p-3 rounded-full bg-${color}-100 text-${color}-600`}><Icon size={24} /></div>
+          <div className={`p-3 rounded-full bg-${color}-100 text-${color}-600`}>
+              <Icon size={24} />
+          </div>
           <span className="font-bold text-xs uppercase text-slate-600">{label}</span>
-          {count !== undefined && <span className="text-[10px] font-black px-2 py-0.5 rounded bg-slate-100 text-slate-500">{count}</span>}
+          {count !== undefined && <span className={`text-[10px] font-black px-2 py-0.5 rounded bg-slate-100 text-slate-500`}>{count}</span>}
       </button>
   );
 
+  const SubjectSelector = () => (
+      <div className="mb-6">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4 bg-slate-50 p-4 rounded-xl border border-slate-100">
+              <select value={selBoard} onChange={e => setSelBoard(e.target.value as Board)} className="p-2 rounded border text-sm font-bold text-slate-700">
+                  <option value="CBSE">CBSE</option>
+                  <option value="BSEB">BSEB</option>
+              </select>
+              <select value={selClass} onChange={e => setSelClass(e.target.value as ClassLevel)} className="p-2 rounded border text-sm font-bold text-slate-700">
+                  {['6','7','8','9','10','11','12'].map(c => <option key={c} value={c}>Class {c}</option>)}
+              </select>
+              <select value={selStream} onChange={e => setSelStream(e.target.value as Stream)} className="p-2 rounded border text-sm font-bold text-slate-700">
+                  <option value="Science">Science</option>
+                  <option value="Commerce">Commerce</option>
+                  <option value="Arts">Arts</option>
+              </select>
+              <button onClick={() => { setSelSubject(null); setSelChapters([]); }} className="p-2 bg-blue-600 text-white rounded text-xs font-bold shadow flex items-center justify-center gap-1">
+                  <RefreshCw size={14} /> Reset
+              </button>
+          </div>
+          {!selSubject && (
+              <div className="flex flex-wrap gap-2">
+                  {getSubjectsList(selClass, selStream).map(s => (
+                      <button key={s.id} onClick={() => handleSubjectClick(s)} className="px-4 py-2 rounded-lg text-sm font-bold border hover:bg-blue-50 transition-colors bg-white border-slate-200 text-slate-700">
+                          {s.name}
+                      </button>
+                  ))}
+              </div>
+          )}
+          {isLoadingChapters && <div className="text-slate-500 text-sm font-bold py-4 animate-pulse">Loading Chapters...</div>}
+      </div>
+  );
+
+  // --- MAIN RENDER ---
   return (
     <div className="pb-20 bg-slate-50 min-h-screen">
       
-      {/* IMPORT MODAL */}
-      {showImportModal && (
-          <div className="fixed inset-0 z-[100] bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
-              <div className="bg-white rounded-3xl w-full max-w-2xl shadow-2xl animate-in zoom-in">
-                  <div className="bg-slate-50 p-6 border-b flex justify-between items-center">
-                      <h3 className="text-xl font-black text-slate-800 flex items-center gap-2"><ClipboardPaste className="text-blue-600" /> Import Questions ({importTarget})</h3>
-                      <button onClick={() => setShowImportModal(false)} className="p-2 hover:bg-slate-200 rounded-full"><X size={20} /></button>
-                  </div>
-                  <div className="p-6">
-                      <textarea value={pasteData} onChange={e => setPasteData(e.target.value)} className="w-full h-64 p-4 border-2 border-dashed border-slate-200 rounded-xl font-mono text-xs focus:ring-2 focus:ring-blue-500 outline-none" placeholder="Paste: Question | A | B | C | D | Correct (A/B/C/D)" />
-                      <button onClick={handleBulkImport} className="w-full mt-4 py-3 bg-blue-600 text-white font-bold rounded-xl flex items-center justify-center gap-2"><Zap size={18} /> Process Import</button>
-                  </div>
-              </div>
-          </div>
-      )}
-
-      {/* DASHBOARD HOME */}
+      {/* 1. DASHBOARD HOME */}
       {activeTab === 'DASHBOARD' && (
           <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 mb-6 animate-in fade-in">
               <div className="flex items-center justify-between mb-6">
                   <div className="flex items-center gap-2">
                       <div className="bg-blue-600 p-2 rounded-lg text-white shadow-lg"><Shield size={20} /></div>
                       <div>
-                          <h2 className="font-black text-slate-800 text-lg leading-none">Master Console</h2>
+                          <h2 className="font-black text-slate-800 text-lg leading-none">Admin Console</h2>
                           <div className="flex items-center gap-2 mt-1">
-                              <p className="text-[10px] text-slate-400 font-bold uppercase">Total Control</p>
-                              {isFirebaseConnected ? <span className="text-[9px] bg-green-100 text-green-700 px-2 rounded-full font-bold">Online</span> : <span className="text-[9px] bg-red-100 text-red-700 px-2 rounded-full font-bold">Offline</span>}
+                              <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Total Control System</p>
+                              {/* FIREBASE STATUS INDICATOR */}
+                              {isFirebaseConnected ? (
+                                  <span className="flex items-center gap-1 bg-green-100 text-green-700 text-[9px] px-2 py-0.5 rounded-full font-bold">
+                                      <Wifi size={10} /> Online
+                                  </span>
+                              ) : (
+                                  <span className="flex items-center gap-1 bg-red-100 text-red-700 text-[9px] px-2 py-0.5 rounded-full font-bold animate-pulse">
+                                      <WifiOff size={10} /> Disconnected (Check Config)
+                                  </span>
+                              )}
                           </div>
                       </div>
                   </div>
-                  <button onClick={handleSaveSettings} className="bg-green-600 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-lg flex items-center gap-2"><Save size={16} /> Save System</button>
+                  <button onClick={handleSaveSettings} className="bg-green-600 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-lg hover:bg-green-700 flex items-center gap-2"><Save size={16} /> Save Settings</button>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                  <DashboardCard icon={AlertOctagon} label="Mega Test" onClick={() => setActiveTab('MEGA_TEST')} color="orange" />
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
                   <DashboardCard icon={Users} label="Users" onClick={() => setActiveTab('USERS')} color="blue" count={users.length} />
                   <DashboardCard icon={Gift} label="Gift Codes" onClick={() => setActiveTab('CODES')} color="pink" />
                   <DashboardCard icon={Book} label="Subjects" onClick={() => setActiveTab('SUBJECTS_MGR')} color="emerald" />
-                  <DashboardCard icon={Cloud} label="Deploy App" onClick={() => setActiveTab('DEPLOY')} color="sky" />
+                  <DashboardCard icon={Megaphone} label="Demands" onClick={() => setActiveTab('DEMAND')} color="orange" count={demands.length} />
+                  <DashboardCard icon={Key} label="Login Reqs" onClick={() => setActiveTab('ACCESS')} color="purple" count={recoveryRequests.filter(r => r.status === 'PENDING').length} />
                   
-                  <div className="col-span-2 sm:col-span-3 md:col-span-4 h-px bg-slate-100 my-2"></div>
+                  <div className="col-span-2 sm:col-span-3 md:col-span-4 lg:col-span-6 h-px bg-slate-100 my-2"></div>
                   
                   <DashboardCard icon={ListChecks} label="Syllabus" onClick={() => setActiveTab('SYLLABUS_MANAGER')} color="indigo" />
                   <DashboardCard icon={LayersIcon} label="Bulk Upload" onClick={() => setActiveTab('BULK_UPLOAD')} color="red" />
                   <DashboardCard icon={FileText} label="PDF Material" onClick={() => setActiveTab('CONTENT_PDF')} color="cyan" />
                   <DashboardCard icon={CheckCircle} label="Practice MCQs" onClick={() => setActiveTab('CONTENT_MCQ')} color="purple" />
-                  <DashboardCard icon={Monitor} label="Config" onClick={() => setActiveTab('CONFIG_GENERAL')} color="slate" />
+                  <DashboardCard icon={AlertOctagon} label="Weekly Tests" onClick={() => setActiveTab('CONTENT_TEST')} color="orange" />
+                  
+                  <div className="col-span-2 sm:col-span-3 md:col-span-4 lg:col-span-6 h-px bg-slate-100 my-2"></div>
+
+                  <DashboardCard icon={Monitor} label="General" onClick={() => setActiveTab('CONFIG_GENERAL')} color="blue" />
+                  <DashboardCard icon={ShieldCheck} label="Security" onClick={() => setActiveTab('CONFIG_SECURITY')} color="red" />
+                  <DashboardCard icon={Eye} label="Visibility" onClick={() => setActiveTab('CONFIG_VISIBILITY')} color="cyan" />
+                  <DashboardCard icon={BrainCircuit} label="AI Brain" onClick={() => setActiveTab('CONFIG_AI')} color="violet" />
+                  <DashboardCard icon={Sparkles} label="Ads Config" onClick={() => setActiveTab('CONFIG_ADS')} color="rose" />
+                  <DashboardCard icon={Banknote} label="Payment" onClick={() => setActiveTab('CONFIG_PAYMENT')} color="emerald" />
+                  
+                  <div className="col-span-2 sm:col-span-3 md:col-span-4 lg:col-span-6 h-px bg-slate-100 my-2"></div>
+
+                  <DashboardCard icon={Cloud} label="Deploy App" onClick={() => setActiveTab('DEPLOY')} color="sky" />
+                  <DashboardCard icon={Bell} label="Notices" onClick={() => setActiveTab('NOTICES')} color="pink" />
+                  <DashboardCard icon={Database} label="Database" onClick={() => setActiveTab('DATABASE')} color="gray" />
                   <DashboardCard icon={Trash2} label="Recycle Bin" onClick={() => setActiveTab('RECYCLE')} color="red" count={recycleBin.length} />
                   <DashboardCard icon={LogOut} label="Exit" onClick={() => onNavigate('BOARDS')} color="slate" />
               </div>
           </div>
       )}
 
-      {/* MEGA TEST TAB */}
-      {activeTab === 'MEGA_TEST' && (
+      {/* --- BULK UPLOAD TAB (NEW) --- */}
+      {activeTab === 'BULK_UPLOAD' && (
           <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 animate-in slide-in-from-right">
-              <div className="flex items-center justify-between mb-6 border-b pb-4">
-                  <div className="flex items-center gap-4">
-                      <button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200"><ArrowLeft size={20} /></button>
-                      <div><h3 className="text-xl font-black text-slate-800">Mega Exam Live</h3><p className="text-xs text-slate-400 font-bold uppercase">Universal Question Bank</p></div>
-                  </div>
-                  <button onClick={() => openImportModal('MEGA')} className="bg-blue-600 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-lg flex items-center gap-2"><Upload size={16} /> Import Questions</button>
+              <div className="flex items-center gap-4 mb-6 border-b pb-4">
+                  <button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200"><ArrowLeft size={20} /></button>
+                  <h3 className="text-xl font-black text-slate-800">Daily Bulk Upload</h3>
               </div>
+              <div className="bg-yellow-50 p-4 rounded-xl border border-yellow-100 mb-6 text-sm text-yellow-800">
+                  <strong>Instructions:</strong> Paste your links here. If Firebase is configured, clicking Save will sync for ALL students instantly. No need to redeploy.
+              </div>
+              
+              <SubjectSelector />
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-6">
-                      <div className="bg-slate-50 p-6 rounded-2xl border border-slate-200">
-                          <h4 className="font-bold text-slate-700 mb-4 flex items-center gap-2"><Monitor size={18} /> Exam Controls</h4>
-                          <div className="flex items-center justify-between p-4 bg-white rounded-xl border mb-4">
-                              <span className="font-bold text-sm">Live Status</span>
-                              <input type="checkbox" checked={localSettings.isMegaTestLive} onChange={e => setLocalSettings({...localSettings, isMegaTestLive: e.target.checked})} className="w-6 h-6 accent-green-600" />
-                          </div>
-                          <div className="space-y-2">
-                              <label className="text-xs font-bold text-slate-500 uppercase">Question Limit</label>
-                              <input type="number" value={localSettings.megaTestQuestionLimit} onChange={e => setLocalSettings({...localSettings, megaTestQuestionLimit: Number(e.target.value)})} className="w-full p-3 border rounded-xl font-bold" />
-                          </div>
+              {selSubject && selChapters.length > 0 && (
+                  <div className="space-y-4">
+                      <div className="flex justify-between items-center bg-slate-100 p-3 rounded-lg font-bold text-slate-600 text-xs uppercase">
+                          <div className="w-8">#</div>
+                          <div className="flex-1">Chapter</div>
+                          <div className="w-1/3">Premium Link (Paid)</div>
+                          <div className="w-16">Price</div>
                       </div>
                       
-                      <div className="bg-orange-50 p-6 rounded-2xl border border-orange-100">
-                          <h4 className="font-bold text-orange-800 mb-4 flex items-center gap-2"><Trophy size={18} /> Prizes</h4>
-                          <div className="grid grid-cols-2 gap-3">
-                              {Object.entries(localSettings.megaTestPrizes || {}).map(([k, v]) => (
-                                  <div key={k}>
-                                      <label className="text-[10px] font-bold text-orange-600 uppercase">{k}</label>
-                                      <input type="number" value={v as number} onChange={e => setLocalSettings({...localSettings, megaTestPrizes: {...localSettings.megaTestPrizes, [k]: Number(e.target.value)}})} className="w-full p-2 border border-orange-200 rounded-lg text-sm font-bold" />
+                      {selChapters.map((ch, idx) => {
+                          const data = bulkData[ch.id] || { free: '', premium: '', price: 5 };
+                          return (
+                              <div key={ch.id} className="flex gap-2 items-center">
+                                  <div className="w-8 text-center text-xs font-bold text-slate-400">{idx + 1}</div>
+                                  <div className="flex-1 text-sm font-bold text-slate-700 truncate">{ch.title}</div>
+                                  <div className="w-1/3">
+                                      <input 
+                                          type="text" 
+                                          placeholder="Paste Premium PDF Link..." 
+                                          value={data.premium}
+                                          onChange={e => setBulkData({...bulkData, [ch.id]: { ...data, premium: e.target.value }})}
+                                          className="w-full p-2 border border-purple-200 bg-purple-50 rounded text-xs focus:ring-1 focus:ring-purple-500 outline-none"
+                                      />
                                   </div>
-                              ))}
-                          </div>
+                                  <div className="w-16">
+                                      <input 
+                                          type="number" 
+                                          value={data.price}
+                                          onChange={e => setBulkData({...bulkData, [ch.id]: { ...data, price: Number(e.target.value) }})}
+                                          className="w-full p-2 border border-slate-200 rounded text-xs text-center font-bold"
+                                      />
+                                  </div>
+                              </div>
+                          );
+                      })}
+
+                      <div className="pt-6 border-t mt-4">
+                          <button onClick={saveBulkData} className="w-full py-4 bg-green-600 hover:bg-green-700 text-white font-bold rounded-xl shadow-lg flex items-center justify-center gap-2">
+                              <Save size={20} /> Save All & Sync
+                          </button>
                       </div>
                   </div>
+              )}
+          </div>
+      )}
 
-                  <div className="bg-slate-900 text-white p-6 rounded-2xl border border-slate-800">
-                      <div className="flex justify-between items-center mb-4">
-                          <h4 className="font-bold flex items-center gap-2"><Table size={18} /> Question Bank ({megaQuestions.length})</h4>
-                          <button onClick={() => { if(window.confirm("Clear all?")) { setMegaQuestions([]); localStorage.removeItem('nst_mega_test_questions'); } }} className="text-red-400 text-xs font-bold hover:underline">RESET</button>
+      {/* 2. SYLLABUS MANAGER */}
+      {activeTab === 'SYLLABUS_MANAGER' && (
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 animate-in slide-in-from-right">
+              <div className="flex items-center gap-4 mb-6 border-b pb-4">
+                  <button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200"><ArrowLeft size={20} /></button>
+                  <h3 className="text-xl font-black text-indigo-800">Syllabus Manager</h3>
+              </div>
+              <SubjectSelector />
+              {selSubject && (
+                  <div className="space-y-4">
+                      <div className="flex justify-between items-center bg-indigo-50 p-3 rounded-lg border border-indigo-100">
+                          <h4 className="font-bold text-indigo-900">Chapters: {selSubject.name}</h4>
+                          <div className="flex gap-2">
+                              <button onClick={() => setSelChapters([...selChapters, { id: `manual-${Date.now()}`, title: 'New Chapter' }])} className="px-3 py-1.5 bg-white border border-indigo-200 text-indigo-700 font-bold rounded-lg text-xs">+ Add Chapter</button>
+                              <button onClick={saveSyllabusList} className="px-3 py-1.5 bg-indigo-600 text-white font-bold rounded-lg text-xs shadow">Save List</button>
+                          </div>
                       </div>
-                      <div className="space-y-3 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
-                          {megaQuestions.length === 0 && <p className="text-slate-500 text-center py-10">No questions uploaded.</p>}
-                          {megaQuestions.map((q, i) => (
-                              <div key={i} className="bg-slate-800 p-3 rounded-xl border border-slate-700">
-                                  <p className="text-sm font-bold mb-2"><span className="text-blue-400">{i+1}.</span> {q.question}</p>
-                                  <div className="flex gap-2 text-[10px] text-slate-400">{q.options.map((o, oi) => <span key={oi} className={oi === q.correctAnswer ? "text-green-400 font-bold" : ""}>{o}</span>)}</div>
+                      <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-2">
+                          {selChapters.map((ch, idx) => (
+                              <div key={ch.id} className="flex gap-2 items-center bg-slate-50 p-2 rounded-lg border border-slate-200">
+                                  <span className="w-6 text-center text-xs font-bold text-slate-400">{idx + 1}</span>
+                                  <input 
+                                      type="text" 
+                                      value={ch.title} 
+                                      onChange={(e) => { const up = [...selChapters]; up[idx].title = e.target.value; setSelChapters(up); }}
+                                      className="flex-1 p-2 border border-slate-200 rounded text-sm font-medium focus:border-indigo-500 outline-none"
+                                  />
+                                  <button onClick={() => deleteChapter(idx)} className="p-2 text-slate-300 hover:text-red-500"><Trash2 size={16} /></button>
                               </div>
                           ))}
                       </div>
                   </div>
-              </div>
+              )}
           </div>
       )}
 
-      {/* --- STANDARD CONTENT EDITORS (PDF/MCQ) --- */}
-      {['CONTENT_MCQ', 'CONTENT_TEST'].includes(activeTab) && (
+      {/* 3. CONTENT MANAGERS (PDF, MCQ, TEST) */}
+      {['CONTENT_PDF', 'CONTENT_MCQ', 'CONTENT_TEST'].includes(activeTab) && (
           <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 animate-in slide-in-from-right">
-             <div className="flex items-center gap-4 mb-6 border-b pb-4"><button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full"><ArrowLeft size={20} /></button><h3 className="text-xl font-black text-slate-800">Content Manager</h3></div>
-             <div className="mb-4">
-                 <select value={selBoard} onChange={e => setSelBoard(e.target.value as any)} className="p-2 border rounded mr-2"><option value="CBSE">CBSE</option><option value="BSEB">BSEB</option></select>
-                 <select value={selClass} onChange={e => setSelClass(e.target.value as any)} className="p-2 border rounded mr-2"><option value="10">Class 10</option><option value="12">Class 12</option></select>
-                 <select value={selSubject?.name || ''} onChange={e => { const s = getSubjectsList(selClass, selStream).find(sub => sub.name === e.target.value); if(s) handleSubjectClick(s); }} className="p-2 border rounded"><option value="">Select Subject</option>{getSubjectsList(selClass, selStream).map(s => <option key={s.id} value={s.name}>{s.name}</option>)}</select>
-             </div>
+              <div className="flex items-center gap-4 mb-6 border-b pb-4">
+                  <button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200"><ArrowLeft size={20} /></button>
+                  <h3 className="text-xl font-black text-slate-800">
+                      {activeTab === 'CONTENT_PDF' ? 'PDF Study Material' : activeTab === 'CONTENT_MCQ' ? 'Practice MCQs' : 'Weekly Tests'}
+                  </h3>
+              </div>
+              <SubjectSelector />
+              
+              {/* LIST VIEW */}
+              {selSubject && !editingChapterId && (
+                  <div className="grid gap-2 max-h-[60vh] overflow-y-auto">
+                      {selChapters.map((ch) => (
+                          <div key={ch.id} className="flex justify-between items-center bg-slate-50 p-3 rounded-xl border border-slate-200">
+                              <span className="font-bold text-slate-700 text-sm">{ch.title}</span>
+                              <button onClick={() => loadChapterContent(ch.id)} className="px-4 py-2 bg-blue-100 text-blue-700 font-bold rounded-lg text-xs hover:bg-blue-200">
+                                  {activeTab === 'CONTENT_PDF' ? 'Edit Links' : 'Manage Questions'}
+                              </button>
+                          </div>
+                      ))}
+                  </div>
+              )}
 
-             {selSubject && !editingChapterId && (
-                 <div className="space-y-2">
-                     {selChapters.map(ch => (
-                         <div key={ch.id} className="flex justify-between items-center bg-slate-50 p-3 rounded-lg border">
-                             <span className="font-bold text-sm">{ch.title}</span>
-                             <button onClick={() => loadChapterContent(ch.id)} className="bg-blue-100 text-blue-700 px-3 py-1 rounded text-xs font-bold">Edit</button>
-                         </div>
-                     ))}
-                 </div>
-             )}
+              {/* EDITOR VIEW */}
+              {editingChapterId && (
+                  <div className="bg-slate-50 p-6 rounded-2xl border border-slate-200 animate-in slide-in-from-right">
+                      <div className="flex justify-between items-center mb-4 border-b border-slate-200 pb-4">
+                          <div>
+                              <h4 className="font-black text-slate-800 text-lg">{selChapters.find(c => c.id === editingChapterId)?.title}</h4>
+                              <p className="text-xs text-slate-500">Editing Content</p>
+                          </div>
+                          <button onClick={() => setEditingChapterId(null)} className="text-xs font-bold text-slate-400 hover:text-slate-600">Close Editor</button>
+                      </div>
+                      
+                      {/* PDF EDITOR */}
+                      {activeTab === 'CONTENT_PDF' && (
+                          <div className="space-y-6">
+                              <div>
+                                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Free PDF Link</label>
+                                  <div className="flex items-center bg-white border rounded-xl overflow-hidden">
+                                      <div className="bg-slate-100 p-3"><Link size={16} className="text-slate-400" /></div>
+                                      <input type="text" value={editConfig.freeLink || ''} onChange={e => setEditConfig({...editConfig, freeLink: e.target.value})} className="flex-1 p-3 outline-none text-sm" placeholder="https://drive.google.com..." />
+                                  </div>
+                              </div>
+                              <div>
+                                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Premium PDF Link</label>
+                                  <div className="flex items-center bg-white border rounded-xl overflow-hidden">
+                                      <div className="bg-slate-100 p-3"><Link size={16} className="text-purple-400" /></div>
+                                      <input type="text" value={editConfig.premiumLink || ''} onChange={e => setEditConfig({...editConfig, premiumLink: e.target.value})} className="flex-1 p-3 outline-none text-sm" placeholder="https://..." />
+                                  </div>
+                              </div>
+                              <button onClick={saveChapterContent} className="w-full bg-blue-600 text-white font-bold py-3 rounded-xl shadow hover:bg-blue-700">Save PDF Links</button>
+                          </div>
+                      )}
 
-             {editingChapterId && (
-                 <div className="bg-slate-50 p-4 rounded-xl border">
-                     <div className="flex justify-between items-center mb-4">
-                        <h4 className="font-bold">Editing: {selChapters.find(c => c.id === editingChapterId)?.title}</h4>
-                        <div className="flex gap-2">
-                            <button onClick={() => openImportModal(activeTab === 'CONTENT_MCQ' ? 'CHAPTER_MCQ' : 'CHAPTER_TEST')} className="bg-green-600 text-white px-3 py-1 rounded text-xs font-bold flex items-center gap-1"><ClipboardPaste size={14} /> Import</button>
-                            <button onClick={saveChapterContent} className="bg-blue-600 text-white px-3 py-1 rounded text-xs font-bold">Save</button>
-                            <button onClick={() => setEditingChapterId(null)} className="text-slate-500 text-xs underline">Close</button>
-                        </div>
-                     </div>
-                     <div className="max-h-[400px] overflow-y-auto">
-                         {(activeTab === 'CONTENT_MCQ' ? editingMcqs : editingTestMcqs).map((q, i) => (
-                             <div key={i} className="bg-white p-3 rounded mb-2 border">
-                                 <p className="font-bold text-sm">{i+1}. {q.question}</p>
-                                 <p className="text-xs text-green-600">Ans: {q.options[q.correctAnswer as number]}</p>
-                             </div>
-                         ))}
-                     </div>
-                 </div>
-             )}
+                      {/* MCQ / TEST EDITOR */}
+                      {(activeTab === 'CONTENT_MCQ' || activeTab === 'CONTENT_TEST') && (
+                          <div className="space-y-4">
+                              <div className="flex justify-between items-center mb-2">
+                                  <span className="font-bold text-slate-700">Total Questions: {(activeTab === 'CONTENT_TEST' ? editingTestMcqs : editingMcqs).length}</span>
+                                  <div className="flex gap-2">
+                                      <button onClick={() => addMcq(activeTab === 'CONTENT_TEST')} className="bg-white border border-blue-200 text-blue-600 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-blue-50">+ Add Question</button>
+                                      <button onClick={saveChapterContent} className="bg-blue-600 text-white px-4 py-1.5 rounded-lg text-xs font-bold shadow hover:bg-blue-700">Save All</button>
+                                  </div>
+                              </div>
+                              
+                              <div className="space-y-4 max-h-[50vh] overflow-y-auto pr-2 pb-10">
+                                  {(activeTab === 'CONTENT_TEST' ? editingTestMcqs : editingMcqs).map((q, idx) => (
+                                      <div key={idx} className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm relative group">
+                                          <button onClick={() => removeMcq(activeTab === 'CONTENT_TEST', idx)} className="absolute top-2 right-2 text-slate-300 hover:text-red-500"><Trash2 size={16} /></button>
+                                          <div className="flex gap-2 mb-2">
+                                              <span className="bg-slate-100 text-slate-500 font-bold w-6 h-6 flex items-center justify-center rounded text-xs mt-1">{idx + 1}</span>
+                                              <textarea 
+                                                  value={q.question} 
+                                                  onChange={e => updateMcq(activeTab === 'CONTENT_TEST', idx, 'question', e.target.value)} 
+                                                  className="flex-1 p-2 border border-slate-200 rounded-lg text-sm font-medium focus:ring-2 focus:ring-blue-500 outline-none resize-none" 
+                                                  rows={2} 
+                                                  placeholder="Type question here..." 
+                                              />
+                                          </div>
+                                          <div className="grid grid-cols-2 gap-3 ml-8">
+                                              {q.options.map((opt, oIdx) => (
+                                                  <div key={oIdx} className="flex items-center gap-2">
+                                                      <input 
+                                                          type="radio" 
+                                                          name={`q-${activeTab}-${idx}`} 
+                                                          checked={q.correctAnswer === oIdx} 
+                                                          onChange={() => updateMcq(activeTab === 'CONTENT_TEST', idx, 'correctAnswer', oIdx)}
+                                                          className="accent-green-600"
+                                                      />
+                                                      <input 
+                                                          type="text" 
+                                                          value={opt} 
+                                                          onChange={e => updateMcqOption(activeTab === 'CONTENT_TEST', idx, oIdx, e.target.value)}
+                                                          className={`w-full p-1.5 border rounded text-xs ${q.correctAnswer === oIdx ? 'border-green-300 bg-green-50 text-green-800 font-bold' : 'border-slate-200'}`}
+                                                          placeholder={`Option ${String.fromCharCode(65+oIdx)}`}
+                                                      />
+                                                  </div>
+                                              ))}
+                                          </div>
+                                          <div className="ml-8 mt-2">
+                                              <input 
+                                                  type="text" 
+                                                  value={q.explanation} 
+                                                  onChange={e => updateMcq(activeTab === 'CONTENT_TEST', idx, 'explanation', e.target.value)}
+                                                  className="w-full p-2 border border-dashed border-slate-300 rounded text-xs text-slate-600 bg-slate-50"
+                                                  placeholder="Explanation (Optional)"
+                                              />
+                                          </div>
+                                      </div>
+                                  ))}
+                              </div>
+                          </div>
+                      )}
+                  </div>
+              )}
           </div>
       )}
 
-      {/* --- SETTINGS TAB --- */}
-      {activeTab === 'CONFIG_GENERAL' && (
-          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200">
-              <div className="flex items-center gap-4 mb-6"><button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full"><ArrowLeft size={20} /></button><h3 className="text-xl font-black">General Settings</h3></div>
-              <div className="space-y-4">
-                  <div><label className="text-xs font-bold uppercase">App Name</label><input type="text" value={localSettings.appName} onChange={e => setLocalSettings({...localSettings, appName: e.target.value})} className="w-full p-3 border rounded-xl" /></div>
-                  <div className="flex justify-between items-center bg-red-50 p-4 rounded-xl border border-red-100"><span>Maintenance Mode</span><input type="checkbox" checked={localSettings.maintenanceMode} onChange={() => toggleSetting('maintenanceMode')} className="w-6 h-6" /></div>
+      {/* 4. SETTINGS TABS */}
+      {activeTab.startsWith('CONFIG_') && (
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 animate-in slide-in-from-bottom-4">
+              <div className="flex items-center gap-4 mb-6 border-b pb-4">
+                  <button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200"><ArrowLeft size={20} /></button>
+                  <h3 className="text-xl font-black text-slate-800">Settings: {activeTab.replace('CONFIG_', '')}</h3>
+              </div>
+              <div className="max-w-2xl space-y-6">
+                  {/* GENERAL */}
+                  {activeTab === 'CONFIG_GENERAL' && (
+                      <>
+                          <div><label className="text-xs font-bold uppercase text-slate-500">App Name</label><input type="text" value={localSettings.appName} onChange={e => setLocalSettings({...localSettings, appName: e.target.value})} className="w-full p-3 border rounded-xl" /></div>
+                          <div><label className="text-xs font-bold uppercase text-slate-500">Login Screen Message</label><input type="text" value={localSettings.loginMessage} onChange={e => setLocalSettings({...localSettings, loginMessage: e.target.value})} className="w-full p-3 border rounded-xl" /></div>
+                          <div className="flex items-center justify-between bg-red-50 p-4 rounded-xl border border-red-100">
+                              <div><p className="font-bold text-red-800">Maintenance Mode</p><p className="text-xs text-red-600">Lock app for users</p></div>
+                              <input type="checkbox" checked={localSettings.maintenanceMode} onChange={() => toggleSetting('maintenanceMode')} className="w-6 h-6 accent-red-600" />
+                          </div>
+                      </>
+                  )}
+                  {/* SECURITY */}
+                  {activeTab === 'CONFIG_SECURITY' && (
+                      <>
+                          <div><label className="text-xs font-bold uppercase text-slate-500">Admin Email</label><input type="text" value={localSettings.adminEmail || ''} onChange={e => setLocalSettings({...localSettings, adminEmail: e.target.value})} className="w-full p-3 border rounded-xl" /></div>
+                          <div><label className="text-xs font-bold uppercase text-slate-500">Admin Login Code</label><input type="text" value={localSettings.adminCode || ''} onChange={e => setLocalSettings({...localSettings, adminCode: e.target.value})} className="w-full p-3 border rounded-xl" /></div>
+                          <div><label className="text-xs font-bold uppercase text-slate-500">API Keys (Comma Separated)</label><textarea value={localSettings.apiKeys.join(',')} onChange={e => setLocalSettings({...localSettings, apiKeys: e.target.value.split(',')})} className="w-full p-3 border rounded-xl h-32" /></div>
+                      </>
+                  )}
+                  {/* VISIBILITY */}
+                  {activeTab === 'CONFIG_VISIBILITY' && (
+                      <div className="space-y-4">
+                          <div>
+                              <p className="font-bold text-slate-700 mb-2">Allowed Classes</p>
+                              <div className="flex flex-wrap gap-2">
+                                  {['6','7','8','9','10','11','12'].map(c => (
+                                      <button key={c} onClick={() => setLocalSettings({...localSettings, allowedClasses: toggleItemInList(localSettings.allowedClasses, c as any)})} className={`px-4 py-2 rounded-lg border font-bold ${localSettings.allowedClasses?.includes(c as any) ? 'bg-blue-600 text-white' : 'bg-white'}`}>{c}</button>
+                                  ))}
+                              </div>
+                          </div>
+                      </div>
+                  )}
+                  {/* AI & ADS & PAYMENT */}
+                  {activeTab === 'CONFIG_AI' && (
+                       <>
+                          <div><label className="text-xs font-bold uppercase text-slate-500">AI Model</label><select value={localSettings.aiModel} onChange={e => setLocalSettings({...localSettings, aiModel: e.target.value})} className="w-full p-3 border rounded-xl"><option value="gemini-2.5-flash">Gemini Flash</option><option value="gemini-pro">Gemini Pro</option></select></div>
+                          <div><label className="text-xs font-bold uppercase text-slate-500">Custom System Instruction</label><textarea value={localSettings.aiInstruction || ''} onChange={e => setLocalSettings({...localSettings, aiInstruction: e.target.value})} className="w-full p-3 border rounded-xl h-32" placeholder="You are a helpful teacher..." /></div>
+                       </>
+                  )}
+                  {activeTab === 'CONFIG_PAYMENT' && (
+                       <>
+                          <div className="flex items-center justify-between bg-emerald-50 p-4 rounded-xl border border-emerald-100">
+                              <div><p className="font-bold text-emerald-800">Enable Payments</p><p className="text-xs text-emerald-600">Show buy options to students</p></div>
+                              <input type="checkbox" checked={localSettings.isPaymentEnabled} onChange={() => toggleSetting('isPaymentEnabled')} className="w-6 h-6 accent-emerald-600" />
+                          </div>
+                          <div><label className="text-xs font-bold uppercase text-slate-500">Admin Phone (WhatsApp)</label><input type="text" value={localSettings.adminPhone || ''} onChange={e => setLocalSettings({...localSettings, adminPhone: e.target.value})} className="w-full p-3 border rounded-xl" /></div>
+                          
+                          {/* PACKAGE MANAGER */}
+                          <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 mt-4">
+                              <h4 className="font-bold text-slate-800 mb-4 flex items-center gap-2"><ShoppingBag size={18} /> Store Packages Manager</h4>
+                              
+                              <div className="grid gap-3 mb-6">
+                                  {(!localSettings.packages || localSettings.packages.length === 0) && <p className="text-xs text-slate-400">No packages defined. Default list will be shown to users.</p>}
+                                  {localSettings.packages?.map(pkg => (
+                                      <div key={pkg.id} className="flex justify-between items-center bg-white p-3 rounded-lg border border-slate-200 shadow-sm">
+                                          <div>
+                                              <p className="font-bold text-sm text-slate-800">{pkg.name}</p>
+                                              <p className="text-xs text-slate-500">₹{pkg.price} = {pkg.credits} Credits</p>
+                                          </div>
+                                          <button onClick={() => removePackage(pkg.id)} className="text-red-400 hover:text-red-600 p-2"><Trash2 size={16} /></button>
+                                      </div>
+                                  ))}
+                              </div>
+
+                              <div className="flex gap-2 items-end">
+                                  <div className="flex-1">
+                                      <label className="text-[10px] font-bold uppercase text-slate-400">Name</label>
+                                      <input type="text" placeholder="Pro Pack" value={newPkgName} onChange={e => setNewPkgName(e.target.value)} className="w-full p-2 border rounded-lg text-sm" />
+                                  </div>
+                                  <div className="w-20">
+                                      <label className="text-[10px] font-bold uppercase text-slate-400">Price (₹)</label>
+                                      <input type="number" placeholder="99" value={newPkgPrice} onChange={e => setNewPkgPrice(e.target.value)} className="w-full p-2 border rounded-lg text-sm" />
+                                  </div>
+                                  <div className="w-20">
+                                      <label className="text-[10px] font-bold uppercase text-slate-400">Credits</label>
+                                      <input type="number" placeholder="50" value={newPkgCredits} onChange={e => setNewPkgCredits(e.target.value)} className="w-full p-2 border rounded-lg text-sm" />
+                                  </div>
+                                  <button onClick={addPackage} className="bg-emerald-600 text-white p-2 rounded-lg h-[38px] w-[38px] flex items-center justify-center hover:bg-emerald-700 shadow"><Plus size={20} /></button>
+                              </div>
+                          </div>
+                       </>
+                  )}
+                  {activeTab === 'CONFIG_ADS' && (
+                       <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
+                           <div className="flex items-center justify-between mb-4">
+                               <span className="font-bold">Startup Popup Ad</span>
+                               <input type="checkbox" checked={localSettings.startupAd?.enabled} onChange={() => setLocalSettings({...localSettings, startupAd: {...localSettings.startupAd!, enabled: !localSettings.startupAd?.enabled}})} className="w-5 h-5 accent-blue-600" />
+                           </div>
+                           <input type="text" value={localSettings.startupAd?.title} onChange={e => setLocalSettings({...localSettings, startupAd: {...localSettings.startupAd!, title: e.target.value}})} className="w-full p-2 border rounded mb-2" placeholder="Ad Title" />
+                           <div className="grid grid-cols-2 gap-2">
+                               <input type="color" value={localSettings.startupAd?.bgColor} onChange={e => setLocalSettings({...localSettings, startupAd: {...localSettings.startupAd!, bgColor: e.target.value}})} className="w-full h-10 p-1 border rounded" />
+                               <input type="color" value={localSettings.startupAd?.textColor} onChange={e => setLocalSettings({...localSettings, startupAd: {...localSettings.startupAd!, textColor: e.target.value}})} className="w-full h-10 p-1 border rounded" />
+                           </div>
+                       </div>
+                  )}
+              </div>
+          </div>
+      )}
+
+      {/* --- DEPLOYMENT TAB (New) --- */}
+      {activeTab === 'DEPLOY' && (
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 animate-in slide-in-from-right">
+              <div className="flex items-center gap-4 mb-6">
+                  <button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200"><ArrowLeft size={20} /></button>
+                  <h3 className="text-xl font-black text-slate-800">Deployment & Blueprint</h3>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* APP BLUEPRINT */}
+                  <div className="bg-blue-50 p-6 rounded-3xl border border-blue-100 flex flex-col justify-between">
+                      <div>
+                          <div className="w-12 h-12 bg-blue-600 text-white rounded-xl flex items-center justify-center mb-4 shadow-lg shadow-blue-200">
+                              <Code2 size={24} />
+                          </div>
+                          <h4 className="text-xl font-black text-blue-900 mb-2">Download Live Update</h4>
+                          <p className="text-sm text-blue-700 leading-relaxed mb-6">
+                              This will generate a <strong>New ZIP</strong> containing your latest Admin Changes.
+                              <br/><br/>
+                              Upload this to Vercel, and students will receive the update automatically next time they open the app.
+                          </p>
+                      </div>
+                      <button onClick={handleDownloadSource} className="w-full py-4 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-lg transition-all flex items-center justify-center gap-2">
+                          <Download size={20} /> Download Source (ZIP)
+                      </button>
+                  </div>
+
+                  {/* DEPLOYMENT GUIDE */}
+                  <div className="bg-slate-900 p-6 rounded-3xl border border-slate-700 text-white flex flex-col justify-between">
+                      <div>
+                          <div className="w-12 h-12 bg-slate-800 text-white rounded-xl flex items-center justify-center mb-4 border border-slate-700">
+                              <Rocket size={24} />
+                          </div>
+                          <h4 className="text-xl font-black text-white mb-2">How to Update?</h4>
+                          <ul className="text-sm text-slate-400 space-y-3 mb-6 list-decimal pl-4">
+                              <li>Make changes in Admin Panel (Add Chapters/Notices).</li>
+                              <li>Click <strong>Download Source</strong> on left.</li>
+                              <li>Upload the new ZIP to GitHub/Vercel.</li>
+                              <li>Done! All students get updated data instantly.</li>
+                          </ul>
+                      </div>
+                      <div className="text-[10px] bg-slate-800 p-3 rounded-xl border border-slate-700 text-slate-400 text-center">
+                          <span className="font-bold text-green-400">SYNC ACTIVE:</span> V3.1 Auto-Sync Enabled.
+                      </div>
+                  </div>
+              </div>
+          </div>
+      )}
+
+      {/* 5. UTILITY TABS */}
+      {activeTab === 'DEMAND' && (
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 animate-in slide-in-from-bottom-4">
+              <div className="flex items-center gap-4 mb-6"><button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200"><ArrowLeft size={20} /></button><h3 className="text-xl font-black text-slate-800">User Demands</h3></div>
+              <div className="space-y-3">
+                  {demands.length === 0 && <p className="text-slate-400">No demands yet.</p>}
+                  {demands.map((d, i) => (
+                      <div key={i} className="p-4 border rounded-xl bg-slate-50 flex justify-between items-start">
+                          <div>
+                              <p className="font-bold text-slate-800">{d.details}</p>
+                              <p className="text-xs text-slate-400 mt-1">{new Date(d.timestamp).toLocaleString()}</p>
+                          </div>
+                          <span className="text-xs font-bold text-blue-600 bg-blue-100 px-2 py-1 rounded">{d.id}</span>
+                      </div>
+                  ))}
               </div>
           </div>
       )}
       
-      {/* ... Add other tabs (Users, Codes, etc.) logic as needed using the patterns above ... */}
+      {activeTab === 'ACCESS' && (
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 animate-in slide-in-from-bottom-4">
+              <div className="flex items-center gap-4 mb-6"><button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200"><ArrowLeft size={20} /></button><h3 className="text-xl font-black text-slate-800">Login Requests</h3></div>
+              <div className="space-y-3">
+                  {recoveryRequests.filter(r => r.status === 'PENDING').length === 0 && <p className="text-slate-400">No pending requests.</p>}
+                  {recoveryRequests.filter(r => r.status === 'PENDING').map((req) => (
+                      <div key={req.id} className="p-4 border rounded-xl bg-slate-50 flex justify-between items-center">
+                          <div><p className="font-bold text-slate-800">{req.name}</p><p className="text-xs text-slate-500 font-mono">{req.mobile} • {req.id}</p></div>
+                          <button onClick={() => handleApproveRequest(req)} className="bg-green-600 text-white px-4 py-2 rounded-lg text-xs font-bold shadow hover:bg-green-700">Approve Access</button>
+                      </div>
+                  ))}
+              </div>
+          </div>
+      )}
+
+      {activeTab === 'DATABASE' && (
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 animate-in slide-in-from-bottom-4">
+              <div className="flex items-center gap-4 mb-6"><button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200"><ArrowLeft size={20} /></button><h3 className="text-xl font-black text-slate-800">Database Viewer</h3></div>
+              <div className="bg-slate-900 rounded-xl p-4">
+                  <div className="flex gap-2 mb-4 overflow-x-auto pb-2">
+                      {['nst_users', 'nst_system_settings', 'nst_activity_log', 'nst_iic_posts', 'nst_leaderboard'].map(k => (
+                          <button key={k} onClick={() => setDbKey(k)} className={`px-3 py-1 rounded text-xs font-mono whitespace-nowrap ${dbKey === k ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-400'}`}>{k}</button>
+                      ))}
+                  </div>
+                  <textarea value={dbContent} onChange={e => setDbContent(e.target.value)} className="w-full h-96 bg-slate-950 text-green-400 font-mono text-xs p-4 rounded-lg focus:outline-none border border-slate-800 resize-none" spellCheck={false} />
+                  <button onClick={() => { localStorage.setItem(dbKey, dbContent); alert("Database Updated Forcefully!"); }} className="mt-4 bg-red-600 text-white px-6 py-3 rounded-lg font-bold w-full hover:bg-red-700">⚠️ SAVE CHANGES (DANGEROUS)</button>
+              </div>
+          </div>
+      )}
+
+      {/* --- GIFT CODES TAB --- */}
+      {activeTab === 'CODES' && (
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 animate-in slide-in-from-right">
+              <div className="flex items-center gap-4 mb-6">
+                  <button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200"><ArrowLeft size={20} /></button>
+                  <h3 className="text-xl font-black text-slate-800">Gift Code Generator</h3>
+              </div>
+              
+              <div className="bg-pink-50 p-6 rounded-2xl border border-pink-100 mb-8">
+                  <div className="flex flex-wrap gap-4 items-end">
+                      <div>
+                          <label className="text-xs font-bold text-pink-700 uppercase block mb-1">Credits Amount</label>
+                          <input type="number" value={newCodeAmount} onChange={e => setNewCodeAmount(Number(e.target.value))} className="p-3 rounded-xl border border-pink-200 w-32 font-bold" />
+                      </div>
+                      <div>
+                          <label className="text-xs font-bold text-pink-700 uppercase block mb-1">Quantity</label>
+                          <input type="number" value={newCodeCount} onChange={e => setNewCodeCount(Number(e.target.value))} className="p-3 rounded-xl border border-pink-200 w-32 font-bold" />
+                      </div>
+                      <button onClick={generateCodes} className="bg-pink-600 text-white px-6 py-3 rounded-xl font-bold shadow-lg hover:bg-pink-700 flex items-center gap-2">
+                          <Gift size={20} /> Generate Codes
+                      </button>
+                  </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-50 text-slate-500 uppercase text-xs"><tr className="border-b"><th className="p-3">Code</th><th className="p-3">Amount</th><th className="p-3">Status</th><th className="p-3 text-right">Action</th></tr></thead>
+                      <tbody>
+                          {giftCodes.length === 0 && <tr><td colSpan={4} className="p-6 text-center text-slate-400">No codes generated yet.</td></tr>}
+                          {giftCodes.map(code => (
+                              <tr key={code.id} className="border-b last:border-0 hover:bg-slate-50">
+                                  <td className="p-3 font-mono font-bold text-slate-700 flex items-center gap-2">
+                                      {code.code}
+                                      <button onClick={() => { navigator.clipboard.writeText(code.code); alert("Code Copied!"); }} className="p-1 hover:bg-slate-200 rounded text-slate-500 hover:text-blue-600 transition-colors" title="Copy Code">
+                                          <Copy size={14} />
+                                      </button>
+                                  </td>
+                                  <td className="p-3 font-bold text-pink-600">{code.amount} CR</td>
+                                  <td className="p-3">{code.isRedeemed ? <span className="bg-red-100 text-red-600 px-2 py-1 rounded text-xs font-bold">Redeemed</span> : <span className="bg-green-100 text-green-600 px-2 py-1 rounded text-xs font-bold">Active</span>}</td>
+                                  <td className="p-3 text-right"><button onClick={() => deleteCode(code.id)} className="text-slate-300 hover:text-red-500"><Trash2 size={16} /></button></td>
+                              </tr>
+                          ))}
+                      </tbody>
+                  </table>
+              </div>
+          </div>
+      )}
+
+      {/* ... (Rest of AdminDashboard remains unchanged) ... */}
       
+      {/* ... (Previous code continues for SUBJECTS_MGR, USERS, RECYCLE etc...) */}
+      {activeTab === 'SUBJECTS_MGR' && (
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 animate-in slide-in-from-right">
+              <div className="flex items-center gap-4 mb-6">
+                  <button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200"><ArrowLeft size={20} /></button>
+                  <h3 className="text-xl font-black text-slate-800">Custom Subject Manager</h3>
+              </div>
+
+              <div className="bg-emerald-50 p-6 rounded-2xl border border-emerald-100 mb-8">
+                  <div className="flex flex-wrap gap-4 items-end">
+                      <div className="flex-1">
+                          <label className="text-xs font-bold text-emerald-700 uppercase block mb-1">Subject Name</label>
+                          <input type="text" value={newSubName} onChange={e => setNewSubName(e.target.value)} placeholder="e.g. Physical Education" className="p-3 rounded-xl border border-emerald-200 w-full" />
+                      </div>
+                      <div className="flex-1">
+                          <label className="text-xs font-bold text-emerald-700 uppercase block mb-1">Icon Style</label>
+                          <select value={newSubIcon} onChange={e => setNewSubIcon(e.target.value)} className="p-3 rounded-xl border border-emerald-200 w-full bg-white">
+                              <option value="book">Book</option>
+                              <option value="science">Flask</option>
+                              <option value="math">Calculator</option>
+                              <option value="globe">Globe</option>
+                              <option value="computer">Computer</option>
+                              <option value="active">Activity</option>
+                          </select>
+                      </div>
+                      <button onClick={addSubject} className="bg-emerald-600 text-white px-6 py-3 rounded-xl font-bold shadow-lg hover:bg-emerald-700">
+                          Add Subject
+                      </button>
+                  </div>
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  {Object.values({...DEFAULT_SUBJECTS, ...customSubjects}).map((sub: any) => (
+                      <div key={sub.id} className="p-4 border rounded-xl flex items-center gap-3 bg-white">
+                          <div className={`w-10 h-10 rounded-full flex items-center justify-center ${sub.color}`}>
+                              <Book size={20} />
+                          </div>
+                          <div>
+                              <p className="font-bold text-sm">{sub.name}</p>
+                              <p className="text-[10px] text-slate-400 uppercase">{sub.id}</p>
+                          </div>
+                      </div>
+                  ))}
+              </div>
+          </div>
+      )}
+
+      {/* --- USERS TAB (Enhanced) --- */}
+      {activeTab === 'USERS' && (
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 animate-in slide-in-from-bottom-4">
+              <div className="flex items-center gap-4 mb-6"><button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200"><ArrowLeft size={20} /></button><h3 className="text-xl font-black text-slate-800">User Management</h3></div>
+              <div className="relative mb-6">
+                  <Search className="absolute left-3 top-3 text-slate-400" size={18} />
+                  <input type="text" placeholder="Search by Name or ID..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-50 border-b border-slate-100 text-slate-500"><tr className="uppercase text-xs"><th className="p-4">User</th><th className="p-4">Credits</th><th className="p-4">Role</th><th className="p-4 text-right">Actions</th></tr></thead>
+                      <tbody className="divide-y divide-slate-50">
+                          {users.filter(u => u.name.toLowerCase().includes(searchTerm.toLowerCase()) || u.id.includes(searchTerm)).map(u => (
+                              <tr key={u.id} className="hover:bg-slate-50 transition-colors">
+                                  <td className="p-4"><p className="font-bold text-slate-800">{u.name}</p><p className="text-xs text-slate-400 font-mono">{u.id}</p></td>
+                                  <td className="p-4 font-bold text-blue-600">{u.credits}</td>
+                                  <td className="p-4"><span className={`px-2 py-1 rounded text-xs font-bold ${u.role === 'ADMIN' ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-600'}`}>{u.role}</span></td>
+                                  <td className="p-4 text-right flex justify-end gap-2">
+                                      {u.role !== 'ADMIN' && (
+                                          <>
+                                              <button onClick={() => setDmUser(u)} className="p-2 text-slate-400 hover:text-blue-600 bg-slate-50 rounded-lg" title="Message"><MessageSquare size={16} /></button>
+                                              <button onClick={() => openEditUser(u)} className="p-2 text-slate-400 hover:text-orange-600 bg-slate-50 rounded-lg" title="Edit"><Edit3 size={16} /></button>
+                                              <button onClick={() => onImpersonate && onImpersonate(u)} className="p-2 text-slate-400 hover:text-green-600 bg-slate-50 rounded-lg" title="Login as User"><Eye size={16} /></button>
+                                              <button onClick={() => deleteUser(u.id)} className="p-2 text-slate-400 hover:text-red-600 bg-slate-50 rounded-lg" title="Delete"><Trash2 size={16} /></button>
+                                          </>
+                                      )}
+                                  </td>
+                              </tr>
+                          ))}
+                      </tbody>
+                  </table>
+              </div>
+          </div>
+      )}
+
+      {/* --- EDIT USER MODAL --- */}
+      {editingUser && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+              <div className="bg-white p-6 rounded-2xl w-full max-w-sm shadow-2xl">
+                  <h3 className="text-lg font-bold mb-4">Edit User: {editingUser.name}</h3>
+                  <div className="space-y-4">
+                      <div>
+                          <label className="text-xs font-bold text-slate-500 uppercase">Credits</label>
+                          <input type="number" value={editUserCredits} onChange={e => setEditUserCredits(Number(e.target.value))} className="w-full p-2 border rounded-lg" />
+                      </div>
+                      <div>
+                          <label className="text-xs font-bold text-slate-500 uppercase">Password</label>
+                          <input type="text" value={editUserPass} onChange={e => setEditUserPass(e.target.value)} className="w-full p-2 border rounded-lg" />
+                      </div>
+                      <div className="flex gap-2 pt-2">
+                          <button onClick={() => setEditingUser(null)} className="flex-1 py-2 text-slate-500">Cancel</button>
+                          <button onClick={saveEditedUser} className="flex-1 py-2 bg-blue-600 text-white rounded-lg font-bold">Save Changes</button>
+                      </div>
+                  </div>
+              </div>
+          </div>
+      )}
+
+      {/* --- DM USER MODAL --- */}
+      {dmUser && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+              <div className="bg-white p-6 rounded-2xl w-full max-w-sm shadow-2xl">
+                  <h3 className="text-lg font-bold mb-4">Message to {dmUser.name}</h3>
+                  <textarea value={dmText} onChange={e => setDmText(e.target.value)} className="w-full h-32 p-3 border rounded-xl mb-4" placeholder="Type your message here..." />
+                  <div className="flex gap-2">
+                      <button onClick={() => setDmUser(null)} className="flex-1 py-2 text-slate-500">Cancel</button>
+                      <button onClick={sendDirectMessage} className="flex-1 py-2 bg-green-600 text-white rounded-lg font-bold flex items-center justify-center gap-2"><Mail size={16} /> Send</button>
+                  </div>
+              </div>
+          </div>
+      )}
+
+      {activeTab === 'RECYCLE' && (
+          <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 animate-in slide-in-from-bottom-4">
+              <div className="flex items-center gap-4 mb-6"><button onClick={() => setActiveTab('DASHBOARD')} className="bg-slate-100 p-2 rounded-full hover:bg-slate-200"><ArrowLeft size={20} /></button><h3 className="text-xl font-black text-slate-800">Recycle Bin (90 Days)</h3></div>
+              <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-50 border-b border-slate-100 text-slate-500"><tr className="uppercase text-xs"><th className="p-4">Item</th><th className="p-4">Type</th><th className="p-4">Deleted</th><th className="p-4 text-right">Actions</th></tr></thead>
+                      <tbody className="divide-y divide-slate-50">
+                          {recycleBin.length === 0 && <tr><td colSpan={4} className="p-8 text-center text-slate-400">Bin is empty.</td></tr>}
+                          {recycleBin.map(item => (
+                              <tr key={item.id} className="hover:bg-red-50 transition-colors">
+                                  <td className="p-4 font-bold text-slate-700">{item.name}</td>
+                                  <td className="p-4"><span className="bg-slate-100 px-2 py-1 rounded text-xs font-bold text-slate-500">{item.type}</span></td>
+                                  <td className="p-4 text-xs text-slate-500">{new Date(item.deletedAt).toLocaleDateString()}</td>
+                                  <td className="p-4 text-right flex justify-end gap-2">
+                                      <button onClick={() => handleRestoreItem(item)} className="p-2 text-green-600 bg-green-50 rounded-lg hover:bg-green-100"><RotateCcw size={16} /></button>
+                                      <button onClick={() => handlePermanentDelete(item.id)} className="p-2 text-red-600 bg-red-50 rounded-lg hover:bg-red-100"><X size={16} /></button>
+                                  </td>
+                              </tr>
+                          ))}
+                      </tbody>
+                  </table>
+              </div>
+          </div>
+      )}
+
     </div>
   );
 };
